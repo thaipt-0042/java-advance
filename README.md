@@ -11,7 +11,7 @@ Mini project của khóa **Java Spring Boot – Advance**: ứng dụng web giú
 | Database | MySQL 8.4 (JPA / Hibernate), migration bằng Flyway |
 | API Docs | springdoc-openapi (Swagger UI) |
 | Security | Spring Security 7 (form login demo ở `dev`, CSRF) |
-| Giao diện | Thymeleaf (`templates/`), CSS trong `static/css` |
+| Giao diện | Thymeleaf (`templates/`, dialect `sec:` của thymeleaf-extras-springsecurity6), CSS trong `static/css` |
 | Excel | Apache POI (`poi-ooxml`) |
 | Background job | `@Scheduled` + `@Async` (`ThreadPoolTaskExecutor`), ShedLock trên MySQL |
 | Logging | SLF4J + Logback (`logback-spring.xml`) |
