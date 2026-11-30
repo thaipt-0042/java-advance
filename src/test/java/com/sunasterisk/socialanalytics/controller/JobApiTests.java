@@ -8,7 +8,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.jayway.jsonpath.JsonPath;
-import com.sunasterisk.socialanalytics.config.MetricsJobProperties;
+import com.sunasterisk.socialanalytics.config.properties.MetricsJobProperties;
 import com.sunasterisk.socialanalytics.job.UpdateSocialMetricsJob;
 import java.time.Duration;
 import java.time.Instant;

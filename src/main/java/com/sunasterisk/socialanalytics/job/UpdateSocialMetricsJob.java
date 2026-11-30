@@ -1,6 +1,6 @@
 package com.sunasterisk.socialanalytics.job;
 
-import com.sunasterisk.socialanalytics.config.MetricsJobProperties;
+import com.sunasterisk.socialanalytics.config.properties.MetricsJobProperties;
 import com.sunasterisk.socialanalytics.service.metrics.MetricUpdateService;
 import net.javacrumbs.shedlock.spring.annotation.SchedulerLock;
 import org.springframework.scheduling.annotation.Scheduled;

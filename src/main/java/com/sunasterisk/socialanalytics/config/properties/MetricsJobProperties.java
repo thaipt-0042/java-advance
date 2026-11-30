@@ -1,4 +1,4 @@
-package com.sunasterisk.socialanalytics.config;
+package com.sunasterisk.socialanalytics.config.properties;
 
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.AssertTrue;

@@ -1,4 +1,4 @@
-package com.sunasterisk.socialanalytics.config;
+package com.sunasterisk.socialanalytics.config.properties;
 
 import static org.assertj.core.api.Assertions.assertThat;
 

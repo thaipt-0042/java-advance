@@ -1,6 +1,6 @@
 package com.sunasterisk.socialanalytics.service.metrics;
 
-import com.sunasterisk.socialanalytics.config.MetricsJobProperties;
+import com.sunasterisk.socialanalytics.config.properties.MetricsJobProperties;
 import com.sunasterisk.socialanalytics.dto.LatestRunResponse;
 import com.sunasterisk.socialanalytics.entity.MetricUpdateRun;
 import com.sunasterisk.socialanalytics.entity.RunStatus;

@@ -11,7 +11,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-import com.sunasterisk.socialanalytics.config.MetricsJobProperties;
+import com.sunasterisk.socialanalytics.config.properties.MetricsJobProperties;
 import com.sunasterisk.socialanalytics.entity.MetricUpdateRun;
 import com.sunasterisk.socialanalytics.entity.RunStatus;
 import com.sunasterisk.socialanalytics.entity.RunTrigger;
