@@ -88,11 +88,30 @@ class JobApiTests extends ApiTestBase {
         }
         assertThat(runCount()).isEqualTo(before);
 
-        scheduledJob.updateSocialMetricsJob();
+        try {
+            scheduledJob.updateSocialMetricsJob();
 
-        Map<String, Object> run = jdbcTemplate.queryForMap(
-                "select trigger_type, status from metric_update_runs order by id desc limit 1");
-        assertThat(run).containsEntry("trigger_type", "SCHEDULED").containsEntry("status", "SUCCEEDED");
+            Map<String, Object> run = jdbcTemplate.queryForMap(
+                    "select trigger_type, status from metric_update_runs order by id desc limit 1");
+            assertThat(run).containsEntry("trigger_type", "SCHEDULED").containsEntry("status", "SUCCEEDED");
+        } finally {
+            releaseScheduledLock();
+        }
+    }
+
+    @Test
+    void theScheduledRunKeepsTheLockForThirtySecondsSoALateInstanceSkipsItsTurn() throws Exception {
+        try {
+            scheduledJob.updateSocialMetricsJob();
+            long after = runCount();
+
+            // Another instance whose clock is behind fires after the run has ended: the lock is still held.
+            scheduledJob.updateSocialMetricsJob();
+            assertThat(runCount()).isEqualTo(after);
+            mockMvc.perform(post("/api/v1/jobs/update-metrics")).andExpect(status().isConflict());
+        } finally {
+            releaseScheduledLock();
+        }
     }
 
     @Test
@@ -148,6 +167,11 @@ class JobApiTests extends ApiTestBase {
                 MetricsJobProperties.LOCK_NAME, Duration.ofMinutes(1), Duration.ZERO));
         assertThat(lock).as("job lock free").isPresent();
         return lock.get();
+    }
+
+    /** Ends the lock the scheduled run keeps after it is done, so the next test can run the job. */
+    private void releaseScheduledLock() {
+        jdbcTemplate.update("update shedlock set lock_until = now(3) where name = ?", MetricsJobProperties.LOCK_NAME);
     }
 
     private long runCount() {
