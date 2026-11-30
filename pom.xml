@@ -37,6 +37,16 @@
             <artifactId>spring-boot-starter-validation</artifactId>
         </dependency>
 
+        <!-- Server-rendered pages (dashboard); the sec: dialect asks SecurityConfig's URL rules what to show -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-thymeleaf</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.thymeleaf.extras</groupId>
+            <artifactId>thymeleaf-extras-springsecurity6</artifactId>
+        </dependency>
+
         <!-- Security: login, roles, CSRF -->
         <dependency>
             <groupId>org.springframework.boot</groupId>
