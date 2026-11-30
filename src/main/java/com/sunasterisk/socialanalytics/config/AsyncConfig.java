@@ -1,5 +1,8 @@
 package com.sunasterisk.socialanalytics.config;
 
+import com.sunasterisk.socialanalytics.config.properties.MetricsJobProperties;
+import com.sunasterisk.socialanalytics.service.metrics.AccountMetricsUpdater;
+import com.sunasterisk.socialanalytics.service.metrics.JobLauncher;
 import com.zaxxer.hikari.HikariDataSource;
 import java.security.SecureRandom;
 import java.util.random.RandomGenerator;
@@ -24,8 +27,8 @@ import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
  * keeps two runs from overlapping (ShedLock on MySQL, so across instances too), and two executors:
  *
  * <ul>
- *   <li>{@value #ACCOUNT_EXECUTOR}: updates the accounts of a run in parallel.</li>
- *   <li>{@value #LAUNCHER_EXECUTOR} (one thread): runs a manual run in the background, so the HTTP request returns
+ *   <li>{@value AccountMetricsUpdater#EXECUTOR}: updates the accounts of a run in parallel.</li>
+ *   <li>{@value JobLauncher#EXECUTOR} (one thread): runs a manual run in the background, so the HTTP request returns
  *       202 at once. It is a separate pool because the thread waiting for the accounts must not take a place in
  *       the pool of the tasks it waits for.</li>
  * </ul>
@@ -39,10 +42,7 @@ public class AsyncConfig implements AsyncConfigurer {
 
     private static final Logger log = LoggerFactory.getLogger(AsyncConfig.class);
 
-    public static final String ACCOUNT_EXECUTOR = "metricsAccountExecutor";
-    public static final String LAUNCHER_EXECUTOR = "jobLauncherExecutor";
-
-    @Bean(ACCOUNT_EXECUTOR)
+    @Bean(AccountMetricsUpdater.EXECUTOR)
     ThreadPoolTaskExecutor metricsAccountExecutor(MetricsJobProperties properties, DataSource dataSource) {
         MetricsJobProperties.Pool pool = properties.pool();
         if (dataSource instanceof HikariDataSource hikari && pool.maxSize() >= hikari.getMaximumPoolSize()) {
@@ -61,7 +61,7 @@ public class AsyncConfig implements AsyncConfigurer {
         return executor;
     }
 
-    @Bean(LAUNCHER_EXECUTOR)
+    @Bean(JobLauncher.EXECUTOR)
     ThreadPoolTaskExecutor jobLauncherExecutor() {
         ThreadPoolTaskExecutor executor = new ThreadPoolTaskExecutor();
         executor.setCorePoolSize(1);
