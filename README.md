@@ -11,7 +11,7 @@ Mini project của khóa **Java Spring Boot – Advance**: ứng dụng web giú
 | Database | MySQL 8.4 (JPA / Hibernate), migration bằng Flyway |
 | API Docs | springdoc-openapi (Swagger UI) |
 | Security | Spring Security 7: đăng nhập Facebook / X (OAuth2, PKCE), form login demo ở `dev`, CSRF; phiên lưu MySQL (Spring Session JDBC) |
-| Giao diện | Thymeleaf (`templates/`), CSS trong `static/css` |
+| Giao diện | Thymeleaf (`templates/`, dialect `sec:` của thymeleaf-extras-springsecurity6), CSS trong `static/css` |
 | Excel | Apache POI (`poi-ooxml`) |
 | Background job | `@Scheduled` + `@Async` (`ThreadPoolTaskExecutor`), ShedLock trên MySQL |
 | Messaging | JMS, Apache Artemis 2.53 (trước đây là ActiveMQ Artemis), chạy bằng Docker Compose |
@@ -80,7 +80,7 @@ docker compose up -d
 | `dev` | như mặc định, thêm: bật Swagger/OpenAPI, form đăng nhập demo, seed dữ liệu mẫu khi DB trống, log package app ở `DEBUG` |
 | `test` | MySQL 8.4 và Artemis qua Testcontainers, form đăng nhập demo với mật khẩu cố định, chỉ log ra console |
 
-Các biến cấu hình (`DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USERNAME`, `DB_PASSWORD`, `PORT`, `FORWARD_HEADERS_STRATEGY`, `APP_TIME_ZONE`, `ARTEMIS_HOST`, `ARTEMIS_PORT`, `ARTEMIS_USER`, `ARTEMIS_PASSWORD`, `METRICS_JOB_CRON`, `METRICS_JOB_THREADS`, `FACEBOOK_CLIENT_ID`, `FACEBOOK_CLIENT_SECRET`, `TWITTER_CLIENT_ID`, `TWITTER_CLIENT_SECRET`, `APP_TOKEN_ENCRYPTION_KEY`, `APP_ADMIN_ACCOUNTS`, `APP_DEMO_ADMIN_PASSWORD`, `APP_DEMO_USER_PASSWORD`, `SPRING_PROFILES_ACTIVE`) xem trong `.env.example`.
+Các biến cấu hình (`DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USERNAME`, `DB_PASSWORD`, `PORT`, `FORWARD_HEADERS_STRATEGY`, `APP_TIME_ZONE`, `ARTEMIS_HOST`, `ARTEMIS_PORT`, `ARTEMIS_USER`, `ARTEMIS_PASSWORD`, `METRICS_JOB_CRON`, `METRICS_JOB_THREADS`, `STATS_RESUBMIT_CRON`, `FACEBOOK_CLIENT_ID`, `FACEBOOK_CLIENT_SECRET`, `TWITTER_CLIENT_ID`, `TWITTER_CLIENT_SECRET`, `APP_TOKEN_ENCRYPTION_KEY`, `APP_ADMIN_ACCOUNTS`, `APP_DEMO_ADMIN_PASSWORD`, `APP_DEMO_USER_PASSWORD`, `SPRING_PROFILES_ACTIVE`) xem trong `.env.example`.
 
 ### Đăng nhập và quyền
 
@@ -166,16 +166,16 @@ Job `updateSocialMetricsJob` chạy mỗi giờ (`METRICS_JOB_CRON`, mặc đị
 - Ghi một snapshot cho mỗi bài trong một transaction ngắn. Mọi snapshot của một lần chạy có chung `capturedAt` là lúc bắt đầu chạy; `followers` là của tài khoản.
 - Một tài khoản lỗi không dừng các tài khoản khác. Kết quả ghi vào `metric_update_runs`: `SUCCEEDED`, `PARTIAL` (một số tài khoản lỗi, có tên trong `errorMessage`) hoặc `FAILED`. Quá `app.metrics-job.account-timeout` (mặc định 5 phút) thì tài khoản chưa xong tính là lỗi.
 
-**Không chạy chồng**, kể cả khi chạy nhiều instance: khóa ShedLock `metrics-job` trên bảng `shedlock` của MySQL, thời gian theo đồng hồ của DB. Lần chạy theo lịch không lấy được khóa thì bỏ qua lượt đó. Instance chết giữa chừng thì khóa tự hết hạn sau `app.metrics-job.lock-at-most-for` (mặc định 10 phút); lần chạy sau đánh dấu lần chạy bỏ dở là `FAILED`.
+**Không chạy chồng**, kể cả khi chạy nhiều instance: khóa ShedLock `metrics-job` trên bảng `shedlock` của MySQL, thời gian theo đồng hồ của DB. Lần chạy theo lịch không lấy được khóa thì bỏ qua lượt đó. Lần chạy theo lịch giữ khóa ít nhất 30 giây dù chạy xong sớm hơn, để instance có đồng hồ chậm hơn không chạy thêm lần nữa trong cùng giờ. Instance chết giữa chừng thì khóa tự hết hạn sau `app.metrics-job.lock-at-most-for` (mặc định 10 phút); lần chạy sau đánh dấu lần chạy bỏ dở là `FAILED`.
 
 **API:**
 
-- `POST /api/v1/jobs/update-metrics` (`ADMIN`, CSRF): chạy ngay, chạy nền, trả 202 `{runId}`. Job đang chạy (ở bất kỳ instance nào) thì 409.
+- `POST /api/v1/jobs/update-metrics` (`ADMIN`, CSRF): chạy ngay, chạy nền, trả 202 `{runId}`. Job đang chạy (ở bất kỳ instance nào), hoặc lần chạy theo lịch vừa xong chưa quá 30 giây, thì 409.
 - `GET /api/v1/jobs/update-metrics/latest`: lần chạy gần nhất (`status`, `triggerType`, `startedAt`, `finishedAt`, số tài khoản, số tài khoản lỗi, số snapshot, `errorMessage`) và `lastUpdatedAt` (lần `SUCCEEDED` / `PARTIAL` gần nhất). Chưa chạy lần nào thì các trường là `null`.
 
 **Dashboard** (`/dashboard`, cần đăng nhập): "Cập nhật lần cuối" (lần `SUCCEEDED` / `PARTIAL` gần nhất) và trạng thái lần chạy gần nhất, theo giờ `APP_TIME_ZONE`. `ADMIN` có nút "Chạy job ngay": form gửi thường kèm trường ẩn `_csrf`, chạy xong request thì quay lại dashboard với thông báo "đã bắt đầu" hoặc "job đang chạy".
 
-Cấu hình sai (cron, kích thước pool, `lock-at-most-for` không dài hơn `account-timeout` ít nhất 1 phút, tỷ lệ lỗi ngoài 0..1) thì app không khởi động.
+Cấu hình sai (cron, kích thước pool, `account-timeout` dưới 1 giây, `lock-at-most-for` không dài hơn `account-timeout` ít nhất 1 phút, tỷ lệ lỗi ngoài 0..1) thì app không khởi động.
 
 ## Thống kê tổng hợp và JMS
 
@@ -189,7 +189,7 @@ Bảng được tính lại qua queue `analytics.stats-refresh` trên Apache Art
 | `METRICS_UPDATED` | job chạy xong và có ghi snapshot | ngày bắt đầu chạy |
 | `METRICS_CHANGED` | thêm / sửa / xóa snapshot, đổi `accountName` hoặc xóa bài qua API, seed dữ liệu `dev` | ngày sớm nhất bị ảnh hưởng |
 
-- Message chỉ gửi **sau khi transaction commit** (`@TransactionalEventListener(AFTER_COMMIT)`); rollback thì không gửi. Broker không kết nối được thì lỗi được log, request vẫn thành công; thống kê cập nhật ở message kế tiếp (job mỗi giờ tính lại hôm nay).
+- Message chỉ gửi **sau khi transaction commit** (`@TransactionalEventListener(AFTER_COMMIT)`); rollback thì không gửi. Mỗi event được Spring Modulith ghi vào bảng `EVENT_PUBLICATION` cùng transaction với thay đổi, gửi xong thì xóa. Broker không kết nối được thì lỗi được log, request vẫn thành công, event ở lại bảng và job `ResubmitStatsRefreshJob` (mỗi phút, ShedLock, `STATS_RESUBMIT_CRON`) gửi bù các event hụt từ 1 phút trước trở về khi broker chạy lại.
 - Listener chạy một luồng, tính lại từng ngày từ `fromDate` tới hôm nay trong một transaction (xóa dòng của ngày rồi `INSERT … SELECT` từ dữ liệu gốc), nên nhận trùng message vẫn ra cùng kết quả. Transaction ở READ COMMITTED để `INSERT … SELECT` không khóa các dòng `posts` / `social_metrics` đang đọc.
 - Listener lỗi (kể cả message không đọc được) thì broker giao lại sau 1, 2, 4 giây; lỗi lần thứ 4 thì chuyển sang `analytics.stats-refresh.dlq` và được log `ERROR` kèm nội dung. Cấu hình ở `docker/artemis/broker.properties` (Docker Compose và test dùng chung).
 - Import xong thì `import_batches.stats_refreshed_at` được điền khi thống kê đã tính lại.
@@ -211,7 +211,7 @@ Bảng được tính lại qua queue `analytics.stats-refresh` trên Apache Art
 | Đọc / ghi Excel | `excel/ExcelReaderTests`, `ExcelWriterTests` | Unit test, file `.xlsx` tạo và đọc lại trong bộ nhớ (`support/Xlsx`, không commit file nhị phân) |
 | Job | `service/metrics/*Tests`, `client/MockSocialMetricsClientTests`, `controller/JobApiTests` | Service với Mockito (tài khoản lỗi, quá thời gian, hàng đợi đầy, khóa đang bị giữ); updater và API trên MySQL thật (bài bị xóa giữa chừng, lần chạy bỏ dở, lịch chạy bỏ lượt khi bị khóa) |
 | Trang web | `web/DashboardControllerTests`, `security/LoginFlowApiTests` | `@WebMvcTest` với template và security thật (giờ Việt Nam, nút chỉ cho `ADMIN`, trang lỗi); server thật: đăng nhập rồi bấm nút với `_csrf` của form |
-| JMS và thống kê | `messaging/*Tests`, `repository/DailyStatsRepositoryTests`, `service/Stats*Tests` | Broker thật (Testcontainers): chỉ gửi sau commit, rollback thì không gửi, message lỗi 4 lần vào DLQ; truy vấn thống kê với ví dụ Q12 trên MySQL |
+| JMS và thống kê | `messaging/*Tests`, `repository/DailyStatsRepositoryTests`, `service/Stats*Tests` | Broker thật (Testcontainers): chỉ gửi sau commit, rollback thì không gửi, gửi hụt thì giữ event rồi gửi bù, message lỗi 4 lần vào DLQ; truy vấn thống kê với ví dụ Q12 trên MySQL |
 | Quyền truy cập | `security/SecurityConfigTests`, `DemoLoginDisabledTests`, `OAuth2LoginTests`, `EncryptedTokensTests` | `@WebMvcTest` với cấu hình security thật: 401/403, CSRF, đường dẫn không khai báo, đăng nhập demo |
 | Server thật | `controller/ForwardedHeadersApiTests`, `ImportUploadLimitApiTests`, `security/LoginFlowApiTests` | `RANDOM_PORT` + `java.net.http` (`support/LoginSession` đăng nhập như trình duyệt): những gì Tomcat làm mà MockMvc bỏ qua (header proxy, giới hạn upload, cookie CSRF) |
 

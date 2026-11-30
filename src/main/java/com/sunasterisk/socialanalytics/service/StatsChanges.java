@@ -1,6 +1,5 @@
 package com.sunasterisk.socialanalytics.service;
 
-import com.sunasterisk.socialanalytics.messaging.StatsRefreshMessage;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;

@@ -8,7 +8,6 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 
-import com.sunasterisk.socialanalytics.messaging.StatsRefreshMessage;
 import com.sunasterisk.socialanalytics.repository.DailyStatsRepository;
 import java.time.Clock;
 import java.time.Instant;

@@ -1,4 +1,4 @@
-package com.sunasterisk.socialanalytics.messaging;
+package com.sunasterisk.socialanalytics.service;
 
 /** Why the statistics must be recomputed ({@code docs/cau-hoi-lam-ro.md} Q5). */
 public enum StatsRefreshType {

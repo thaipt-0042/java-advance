@@ -9,7 +9,6 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
-import com.sunasterisk.socialanalytics.messaging.StatsRefreshMessage;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;

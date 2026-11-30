@@ -9,7 +9,7 @@ import org.springframework.jms.annotation.JmsListener;
 import org.springframework.stereotype.Component;
 
 /**
- * Logs every message that failed all its deliveries ({@value StatsRefreshMessage#DEAD_LETTER_QUEUE}), with its
+ * Logs every message that failed all its deliveries ({@value StatsRefreshQueues#DEAD_LETTER_QUEUE}), with its
  * body: the statistics of those days stay stale until another message covers them. Reads the raw message, so even
  * a body that can't be converted is logged.
  */
@@ -18,12 +18,12 @@ public class DeadLetterListener {
 
     private static final Logger log = LoggerFactory.getLogger(DeadLetterListener.class);
 
-    @JmsListener(destination = StatsRefreshMessage.DEAD_LETTER_QUEUE)
+    @JmsListener(destination = StatsRefreshQueues.DEAD_LETTER_QUEUE)
     public void onMessage(Message message) throws JMSException {
         String body = message instanceof TextMessage text ? text.getText() : message.getClass().getSimpleName();
         // Artemis keeps the queue the message failed on in this property.
         log.error("Statistics refresh message moved to {} after failed deliveries (id {}, from {}): {}",
-                StatsRefreshMessage.DEAD_LETTER_QUEUE, message.getJMSMessageID(),
+                StatsRefreshQueues.DEAD_LETTER_QUEUE, message.getJMSMessageID(),
                 message.getStringProperty("_AMQ_ORIG_ADDRESS"), body);
     }
 }

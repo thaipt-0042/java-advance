@@ -12,7 +12,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-import com.sunasterisk.socialanalytics.config.MetricsJobProperties;
+import com.sunasterisk.socialanalytics.config.properties.MetricsJobProperties;
 import com.sunasterisk.socialanalytics.entity.MetricUpdateRun;
 import com.sunasterisk.socialanalytics.entity.RunStatus;
 import com.sunasterisk.socialanalytics.entity.RunTrigger;
@@ -29,6 +29,7 @@ import java.time.ZoneId;
 import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
+import java.util.stream.IntStream;
 import net.javacrumbs.shedlock.core.LockConfiguration;
 import net.javacrumbs.shedlock.core.LockProvider;
 import net.javacrumbs.shedlock.core.SimpleLock;
@@ -37,6 +38,7 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
 import org.springframework.core.task.TaskRejectedException;
 import org.springframework.dao.DataAccessResourceFailureException;
+import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.transaction.PlatformTransactionManager;
 
@@ -127,14 +129,59 @@ class MetricUpdateServiceTests {
 
     @Test
     void anAccountTheQueueRejectsCountsAsFailed() {
+        // One thread: the rejected account gives its place back to the next one.
+        MetricUpdateService oneThread = service(Duration.ofSeconds(5), new MetricsJobProperties.Pool(1, 1, 10));
         accounts(PAGE_A, PAGE_B);
         when(accountUpdater.update(7L, NOW_MICROS, PAGE_A)).thenThrow(new TaskRejectedException("full"));
         when(accountUpdater.update(7L, NOW_MICROS, PAGE_B)).thenReturn(done(AccountResult.succeeded(PAGE_B, 1)));
 
-        service.execute(7L);
+        oneThread.execute(7L);
 
         assertThat(run.getStatus()).isEqualTo(RunStatus.PARTIAL);
         assertThat(run.getErrorMessage()).contains("FACEBOOK/page-a (Hàng đợi của job đã đầy)");
+    }
+
+    @Test
+    void everyAccountGetsItsTurnWhenThereAreMoreAccountsThanThePoolAndQueueHold() {
+        // 2 threads and room for 2 in the queue, 12 accounts: none is turned away.
+        ThreadPoolTaskExecutor executor = executor(2, 2);
+        try {
+            MetricUpdateService service = service(Duration.ofSeconds(10), new MetricsJobProperties.Pool(2, 2, 2));
+            List<Account> accounts = IntStream.range(0, 12)
+                    .mapToObj(i -> new Account(SocialPlatform.FACEBOOK, "page-" + i))
+                    .toList();
+            when(accountPostRepository.findAccounts()).thenReturn(accounts);
+            when(accountUpdater.update(eq(7L), eq(NOW_MICROS), any())).thenAnswer(call -> executor.submitCompletable(
+                    () -> {
+                        Thread.sleep(20);
+                        return AccountResult.succeeded(call.getArgument(2), 1);
+                    }));
+
+            service.execute(7L);
+
+            assertThat(run.getErrorMessage()).isNull();
+            assertThat(run.getStatus()).isEqualTo(RunStatus.SUCCEEDED);
+            assertThat(run.getSnapshotsCreated()).isEqualTo(12);
+        } finally {
+            executor.shutdown();
+        }
+    }
+
+    @Test
+    void accountsThatGetNoThreadBeforeTheDeadlineCountAsFailedAndAreNeverQueued() {
+        MetricUpdateService oneThread = service(Duration.ofMillis(100), new MetricsJobProperties.Pool(1, 1, 10));
+        accounts(PAGE_A, PAGE_B);
+        when(accountUpdater.update(7L, NOW_MICROS, PAGE_A)).thenReturn(new CompletableFuture<>());
+
+        long start = System.nanoTime();
+        oneThread.execute(7L);
+
+        // The wait for a thread and the wait for the results share the deadline.
+        assertThat(Duration.ofNanos(System.nanoTime() - start)).isLessThan(Duration.ofSeconds(2));
+        verify(accountUpdater, never()).update(7L, NOW_MICROS, PAGE_B);
+        assertThat(run.getStatus()).isEqualTo(RunStatus.FAILED);
+        assertThat(run.getErrorMessage()).isEqualTo(
+                "2/2 tài khoản lỗi: FACEBOOK/page-a (Quá thời gian chờ); TWITTER/page-b (Quá thời gian chờ)");
     }
 
     @Test
@@ -245,8 +292,11 @@ class MetricUpdateServiceTests {
     }
 
     private MetricUpdateService service(Duration accountTimeout) {
-        MetricsJobProperties properties = new MetricsJobProperties("-", new MetricsJobProperties.Pool(4, 4, 10),
-                accountTimeout, Duration.ofMinutes(10), new MetricsJobProperties.Mock(Duration.ZERO, 0));
+        return service(accountTimeout, new MetricsJobProperties.Pool(4, 4, 10));
+    }
+
+    private MetricUpdateService service(Duration accountTimeout, MetricsJobProperties.Pool pool) {
+        MetricsJobProperties properties = new MetricsJobProperties("-", pool, accountTimeout, Duration.ofMinutes(10), new MetricsJobProperties.Mock(Duration.ZERO, 0));
         return new MetricUpdateService(runRepository, accountPostRepository, accountUpdater, jobLauncher,
                 lockProvider, statsChanges, properties, Clock.fixed(NOW, ZoneId.of("Asia/Ho_Chi_Minh")),
                 mock(PlatformTransactionManager.class));
@@ -261,6 +311,15 @@ class MetricUpdateServiceTests {
 
     private void accounts(Account... accounts) {
         when(accountPostRepository.findAccounts()).thenReturn(List.of(accounts));
+    }
+
+    private static ThreadPoolTaskExecutor executor(int threads, int queueCapacity) {
+        ThreadPoolTaskExecutor executor = new ThreadPoolTaskExecutor();
+        executor.setCorePoolSize(threads);
+        executor.setMaxPoolSize(threads);
+        executor.setQueueCapacity(queueCapacity);
+        executor.initialize();
+        return executor;
     }
 
     private static CompletableFuture<AccountResult> done(AccountResult result) {

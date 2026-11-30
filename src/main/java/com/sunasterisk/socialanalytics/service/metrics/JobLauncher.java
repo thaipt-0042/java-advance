@@ -1,6 +1,5 @@
 package com.sunasterisk.socialanalytics.service.metrics;
 
-import com.sunasterisk.socialanalytics.config.AsyncConfig;
 import net.javacrumbs.shedlock.core.SimpleLock;
 import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
@@ -13,7 +12,10 @@ import org.springframework.stereotype.Service;
 @Service
 public class JobLauncher {
 
-    @Async(AsyncConfig.LAUNCHER_EXECUTOR)
+    /** Name of the one-thread executor bean manual runs run on (defined in {@code AsyncConfig}). */
+    public static final String EXECUTOR = "jobLauncherExecutor";
+
+    @Async(EXECUTOR)
     public void launch(Runnable run, SimpleLock lock) {
         try {
             run.run();
