@@ -6,11 +6,15 @@ import jakarta.validation.Validation;
 import jakarta.validation.Validator;
 import jakarta.validation.ValidatorFactory;
 import java.time.Duration;
+import java.util.List;
 import java.util.Set;
 import java.util.stream.Collectors;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.springframework.boot.context.properties.EnableConfigurationProperties;
+import org.springframework.boot.test.context.runner.ApplicationContextRunner;
+import org.springframework.context.annotation.Configuration;
 
 class MetricsJobPropertiesTests {
 
@@ -55,6 +59,39 @@ class MetricsJobPropertiesTests {
                 .containsExactlyInAnyOrder(
                         "lockLongerThanRun: lock-at-most-for must be at least one minute longer than account-timeout",
                         "mock.failureRate: must be less than or equal to 1");
+    }
+
+    @Test
+    void rejectsAnAccountTimeoutUnderOneSecond() {
+        for (Duration timeout : List.of(Duration.ZERO, Duration.ofMinutes(-1), Duration.ofMillis(999))) {
+            assertThat(violations(properties("-", new MetricsJobProperties.Pool(4, 4, 1000), timeout,
+                    Duration.ofMinutes(10), 0)))
+                    .as("account-timeout %s", timeout)
+                    .containsExactly("accountTimeout: must be longer than or equal to 1 second");
+        }
+        assertThat(violations(properties("-", new MetricsJobProperties.Pool(4, 4, 1000), Duration.ofSeconds(1),
+                Duration.ofMinutes(10), 0))).isEmpty();
+    }
+
+    @Test
+    void anAccountTimeoutOfZeroStopsTheStartup() {
+        ApplicationContextRunner runner = new ApplicationContextRunner()
+                .withUserConfiguration(PropertiesOnly.class);
+        runner.withPropertyValues("app.metrics-job.account-timeout=0s").run(context -> assertThat(context)
+                .getFailure()
+                .rootCause()
+                .hasMessageContaining("accountTimeout")
+                .hasMessageContaining("must be longer than or equal to 1 second"));
+        runner.withPropertyValues("app.metrics-job.account-timeout=1s").run(context -> assertThat(context)
+                .hasNotFailed()
+                .getBean(MetricsJobProperties.class)
+                .extracting(MetricsJobProperties::accountTimeout)
+                .isEqualTo(Duration.ofSeconds(1)));
+    }
+
+    @Configuration(proxyBeanMethods = false)
+    @EnableConfigurationProperties(MetricsJobProperties.class)
+    static class PropertiesOnly {
     }
 
     private static MetricsJobProperties properties(String cron, MetricsJobProperties.Pool pool, Duration timeout,

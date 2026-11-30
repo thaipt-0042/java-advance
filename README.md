@@ -158,7 +158,7 @@ Job `updateSocialMetricsJob` chạy mỗi giờ (`METRICS_JOB_CRON`, mặc đị
 - `POST /api/v1/jobs/update-metrics` (`ADMIN`, CSRF): chạy ngay, chạy nền, trả 202 `{runId}`. Job đang chạy (ở bất kỳ instance nào) thì 409.
 - `GET /api/v1/jobs/update-metrics/latest`: lần chạy gần nhất (`status`, `triggerType`, `startedAt`, `finishedAt`, số tài khoản, số tài khoản lỗi, số snapshot, `errorMessage`) và `lastUpdatedAt` (lần `SUCCEEDED` / `PARTIAL` gần nhất). Chưa chạy lần nào thì các trường là `null`.
 
-Cấu hình sai (cron, kích thước pool, `lock-at-most-for` không dài hơn `account-timeout` ít nhất 1 phút, tỷ lệ lỗi ngoài 0..1) thì app không khởi động.
+Cấu hình sai (cron, kích thước pool, `account-timeout` dưới 1 giây, `lock-at-most-for` không dài hơn `account-timeout` ít nhất 1 phút, tỷ lệ lỗi ngoài 0..1) thì app không khởi động.
 
 ## Test
 
