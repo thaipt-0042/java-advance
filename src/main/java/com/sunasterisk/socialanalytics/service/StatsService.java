@@ -1,6 +1,5 @@
 package com.sunasterisk.socialanalytics.service;
 
-import com.sunasterisk.socialanalytics.messaging.StatsRefreshMessage;
 import com.sunasterisk.socialanalytics.repository.DailyStatsRepository;
 import com.sunasterisk.socialanalytics.util.DbTime;
 import com.sunasterisk.socialanalytics.websocket.DashboardEvent;

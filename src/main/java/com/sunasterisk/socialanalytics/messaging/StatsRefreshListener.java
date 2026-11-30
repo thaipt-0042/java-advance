@@ -1,5 +1,6 @@
 package com.sunasterisk.socialanalytics.messaging;
 
+import com.sunasterisk.socialanalytics.service.StatsRefreshMessage;
 import com.sunasterisk.socialanalytics.service.StatsService;
 import org.springframework.jms.annotation.JmsListener;
 import org.springframework.stereotype.Component;
@@ -18,7 +19,7 @@ public class StatsRefreshListener {
         this.statsService = statsService;
     }
 
-    @JmsListener(destination = StatsRefreshMessage.QUEUE, concurrency = "1")
+    @JmsListener(destination = StatsRefreshQueues.QUEUE, concurrency = "1")
     public void onMessage(StatsRefreshMessage message) {
         statsService.refresh(message);
     }

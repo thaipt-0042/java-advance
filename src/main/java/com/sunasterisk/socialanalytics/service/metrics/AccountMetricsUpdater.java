@@ -2,7 +2,6 @@ package com.sunasterisk.socialanalytics.service.metrics;
 
 import com.sunasterisk.socialanalytics.client.AccountMetrics;
 import com.sunasterisk.socialanalytics.client.SocialMetricsClient;
-import com.sunasterisk.socialanalytics.config.AsyncConfig;
 import com.sunasterisk.socialanalytics.entity.SocialPlatform;
 import com.sunasterisk.socialanalytics.repository.AccountPostRepository;
 import com.sunasterisk.socialanalytics.repository.AccountPostRepository.Account;
@@ -34,6 +33,9 @@ import org.springframework.transaction.support.TransactionTemplate;
 @Service
 public class AccountMetricsUpdater {
 
+    /** Name of the executor bean the accounts run on (defined in {@code AsyncConfig}). */
+    public static final String EXECUTOR = "metricsAccountExecutor";
+
     private static final Logger log = LoggerFactory.getLogger(AccountMetricsUpdater.class);
 
     private final AccountPostRepository accountPostRepository;
@@ -57,7 +59,7 @@ public class AccountMetricsUpdater {
      *
      * @param capturedAt {@code captured_at} of the snapshots: the start of the run
      */
-    @Async(AsyncConfig.ACCOUNT_EXECUTOR)
+    @Async(EXECUTOR)
     public CompletableFuture<AccountResult> update(long runId, Instant capturedAt, Account account) {
         try {
             return CompletableFuture.completedFuture(AccountResult.succeeded(account,
