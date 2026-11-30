@@ -63,6 +63,24 @@ class DailyStatsRepositoryTests extends JpaRepositoryTestBase {
     }
 
     @Test
+    void anAccountWithTwoPostsInOneImportTakesTheFollowersOfTheLastPost() {
+        // One import: "Tin Tức" and "tin tức" are the same account with the same captured_at. The post with the
+        // higher id wins, whatever order the snapshots were written in.
+        DailyStats before1 = recompute(DAY_1);
+        DailyStats before2 = recompute(DAY_2);
+        String t = UUID.randomUUID().toString().substring(0, 8);
+        long first = post(t + "-1", "Tin Tức " + t);
+        long second = post(t + "-2", "tin tức " + t);
+        snapshot(first, at(DAY_1, "10:00"), 1, 1200);
+        snapshot(second, at(DAY_1, "10:00"), 1, 1500);
+        snapshot(second, at(DAY_2, "10:00"), 1, 1600);
+        snapshot(first, at(DAY_2, "10:00"), 1, 1300);
+
+        assertThat(minus(recompute(DAY_1), before1).followers()).isEqualTo(1500);
+        assertThat(minus(recompute(DAY_2), before2).followers()).isEqualTo(1600);
+    }
+
+    @Test
     void recomputingTwiceGivesTheSameRowsAndFindFiltersThem() {
         String t = UUID.randomUUID().toString().substring(0, 8);
         snapshot(post(t, "acc-" + t), at(DAY_1, "10:00"), 5, 7);
