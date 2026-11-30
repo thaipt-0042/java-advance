@@ -106,7 +106,9 @@ public class ReportService {
             } while (page.size() == PAGE_SIZE);
             SheetWriter<DailyReportRow> daily = excelWriter.addSheet(file, "Daily", DailyReportRow.class);
             dailyStatsRepository.find(filter.from(), filter.to(), filter.platform())
-                    .forEach(stats -> daily.append(DailyReportRow.from(stats)));
+                    .forEach(stats -> daily.append(new DailyReportRow(stats.statDate(), stats.platform(),
+                            stats.postsTracked(), stats.postsMeasured(), stats.likes(), stats.shares(),
+                            stats.comments(), stats.followers())));
             SheetWriter<ExchangeRateRow> rates = excelWriter.addSheet(file, "ExchangeRates", ExchangeRateRow.class);
             LocalDate today = LocalDate.now(clock);
             rates.append(rate == null

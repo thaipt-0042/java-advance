@@ -1,8 +1,8 @@
 package com.sunasterisk.socialanalytics.messaging;
 
+import com.sunasterisk.socialanalytics.service.StatsRefreshMessage;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.jms.JmsException;
 import org.springframework.jms.core.JmsTemplate;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.event.TransactionPhase;
@@ -10,11 +10,12 @@ import org.springframework.transaction.event.TransactionalEventListener;
 
 /**
  * Sends a {@link StatsRefreshMessage} to the queue once the transaction that published it has committed: a rolled
- * back change sends nothing, and the listener never reads data that isn't committed yet. Published outside a
- * transaction, it is sent at once.
+ * back change sends nothing, and the listener never reads data that isn't committed yet. Every publisher runs in a
+ * transaction ({@code StatsChanges}); an event published outside one is not sent.
  *
- * <p>If the broker can't be reached, the change is already committed: the error is logged, not thrown at the user.
- * The statistics then lag until the next message covering those days (the hourly job recomputes today).
+ * <p>Spring Modulith stores the event in {@code EVENT_PUBLICATION} within that transaction and deletes it once this
+ * method returns. If the broker can't be reached, the error is thrown here, after the commit: the change stays
+ * committed, the caller gets no error, and the stored event is sent again by {@code ResubmitStatsRefreshJob}.
  */
 @Component
 public class StatsRefreshPublisher {
@@ -27,14 +28,9 @@ public class StatsRefreshPublisher {
         this.jmsTemplate = jmsTemplate;
     }
 
-    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     public void send(StatsRefreshMessage message) {
-        try {
-            jmsTemplate.convertAndSend(StatsRefreshMessage.QUEUE, message);
-            log.debug("Sent {}", message);
-        } catch (JmsException ex) {
-            log.error("Could not send {} to {}; statistics from {} are stale until the next refresh", message,
-                    StatsRefreshMessage.QUEUE, message.fromDate(), ex);
-        }
+        jmsTemplate.convertAndSend(StatsRefreshQueues.QUEUE, message);
+        log.debug("Sent {}", message);
     }
 }
