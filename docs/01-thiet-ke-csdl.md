@@ -110,7 +110,7 @@ Mọi bảng có `id` (BIGINT AUTO_INCREMENT), `created_at`, `updated_at` (DATET
 
 ## Lộ trình schema (dự kiến)
 
-Phần này ban đầu là **thiết kế**; số version đặt khi làm. Đã có migration: `import_batches` (`V2`, #6), `metric_update_runs` và `shedlock` (`V3`, #10), `daily_platform_stats` (`V4`, #12). Các bảng còn lại (#9) vẫn là dự kiến. Câu hỏi còn mở về các bảng này nằm ở [cau-hoi-lam-ro.md](cau-hoi-lam-ro.md) (Q…), phần nào phụ thuộc câu trả lời thì ghi rõ.
+Phần này ban đầu là **thiết kế**; số version đặt khi làm. Đã có migration: `import_batches` (`V2`, #6), `metric_update_runs` và `shedlock` (`V3`, #10), `daily_platform_stats` (`V4`, #12), `EVENT_PUBLICATION` (`V4_1`, #12). Các bảng còn lại (#9) vẫn là dự kiến. Câu hỏi còn mở về các bảng này nằm ở [cau-hoi-lam-ro.md](cau-hoi-lam-ro.md) (Q…), phần nào phụ thuộc câu trả lời thì ghi rõ.
 
 | Bảng | Issue thêm | Giai đoạn của đề cần nó | Vì sao cần bảng riêng |
 |---|---|---|---|
@@ -120,6 +120,7 @@ Phần này ban đầu là **thiết kế**; số version đặt khi làm. Đã 
 | `metric_update_runs` | #10 | Background Job: "Thêm màn hình Last updated time" | Lưu thời điểm và trạng thái từng lần chạy job (kể cả lần lỗi); `MAX(captured_at)` không cho biết lần chạy gần nhất có lỗi hay không |
 | `shedlock` | #10 | Background Job: "Job chạy mỗi 1 giờ" | Khóa chống chạy chồng job dùng chung giữa các instance (ShedLock); cờ trong bộ nhớ chỉ chặn trong một instance |
 | `daily_platform_stats` | #12 | JMS: "Listener nhận message → cập nhật thống kê tổng hợp"; WebSocket: "`/chart-data` trả dữ liệu tổng hợp" | Đề yêu cầu cập nhật thống kê tổng hợp bất đồng bộ, nên cần nơi lưu kết quả tổng hợp; biểu đồ đọc bảng nhỏ này thay vì quét toàn bộ snapshot |
+| `EVENT_PUBLICATION` | #12 | JMS: message `IMPORT_COMPLETED` (và hai message tính lại khác, Q5) không được mất khi broker hỏng | Bảng của Spring Modulith (chép `schema-mysql.sql` của `spring-modulith-events-jdbc` 2.1.3): event lưu cùng transaction với thay đổi, xóa khi đã gửi, còn lại thì job gửi lại. Version `4_1` để không đụng `V5`, `V6` của #9, #15 |
 | cột `posts.ad_cost` | #15 | Spring WebService: tỷ giá dùng để quy đổi chi phí quảng cáo (Q7) | Không phải bảng mới: DECIMAL(15,2) USD, NULL, CHECK `>= 0`; quy ra VND lúc hiển thị/xuất, không lưu số đã quy đổi |
 
 Không thêm bảng cho: tài khoản mạng xã hội được theo dõi (`social_accounts`, xem quyết định 2 ở trên: chỉ tách khi cần lịch sử follower độc lập với bài viết), tỷ giá SOAP (gọi khi cần, cache trong bộ nhớ).

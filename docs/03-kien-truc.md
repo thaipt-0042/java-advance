@@ -11,6 +11,7 @@ com.sunasterisk.socialanalytics
 ├── SocialAnalyticsApplication                          (đã có)
 ├── config       ClockConfig, JpaAuditingConfig, OpenApiConfig            (đã có)
 │                AsyncConfig (#10: @EnableAsync, 2 executor), JmsConfig (#12), WebSocketConfig (#13), WebServiceConfig (#15)
+│   └── properties  MetricsJobProperties (#10)
 ├── security     SecurityConfig, DemoLoginProperties, HeaderCsrfTokenRequestHandler   (#8)
 │                SocialOAuth2UserService, AdminAccountsProperties                          (#9)
 ├── controller   PostController, SocialMetricController                   (đã có)
@@ -18,11 +19,12 @@ com.sunasterisk.socialanalytics
 ├── web          LoginController, DashboardController (Thymeleaf)         (#9, #11)
 ├── service      PostService, SocialMetricService                         (đã có)
 │                PostImportService (#6), ReportService (#7),
-│                StatsService (#12), ChartDataService (#13), ExchangeRateService (#15)
+│                StatsService, StatsChanges, StatsRefreshMessage, StatsRefreshType (#12), ChartDataService (#13), ExchangeRateService (#15)
 │   └── metrics  MetricUpdateService, AccountMetricsUpdater (@Async), JobLauncher (@Async)   (#10)
 ├── job          UpdateSocialMetricsJob (@Scheduled), chỉ gọi MetricUpdateService   (#10)
+│                ResubmitStatsRefreshJob (@Scheduled), gửi lại event thống kê chưa gửi được   (#12)
 ├── client       SocialMetricsClient + MockFacebookMetricsClient, MockTwitterMetricsClient   (#10)
-├── messaging    StatsRefreshMessage, StatsRefreshPublisher, StatsRefreshListener, DeadLetterListener   (#12)
+├── messaging    StatsRefreshQueues, StatsRefreshPublisher, StatsRefreshListener, DeadLetterListener   (#12)
 ├── websocket    DashboardEventPublisher                                  (#13)
 ├── soap         ExchangeRateEndpoint, ExchangeRateClient (class JAXB sinh từ XSD lúc build)   (#15)
 ├── excel        @ExcelColumn, ExcelReader, ExcelWriter (Reflection)      (#6, #7; tổng quát hóa ở #16)
@@ -142,9 +144,11 @@ sequenceDiagram
   - `IMPORT_COMPLETED` (**đề yêu cầu**) sau import, `batchId`;
   - `METRICS_UPDATED` sau mỗi lần chạy job, `runId` (đã chốt, Q5);
   - `METRICS_CHANGED` sau khi sửa/xóa bài hoặc snapshot qua API (đã chốt, Q5).
-- **Chỉ gửi sau khi commit**: service phát Spring event trong transaction; `@TransactionalEventListener(phase = AFTER_COMMIT)` mới gửi JMS. Rollback thì không gửi. Đánh đổi: app chết đúng lúc giữa commit và gửi thì mất message; lần chạy job kế tiếp tính lại ngày hôm nay nên message của import/job tự khớp lại; message của một lần sửa dữ liệu cũ qua API bị mất thì các ngày cũ lệch cho tới lần sửa kế tiếp ở khoảng đó. Transactional outbox nằm ngoài phạm vi.
+- **Chỉ gửi sau khi commit**: service phát Spring event trong transaction; `@TransactionalEventListener(phase = AFTER_COMMIT)` mới gửi JMS. Rollback thì không gửi.
+  - Không mất message (sửa theo review vòng 3 của #31): Spring Modulith ghi event vào bảng `EVENT_PUBLICATION` (`V4_1`) trong cùng transaction với thay đổi, và xóa dòng đó khi gửi xong (`spring.modulith.events.completion-mode=delete`). App chết giữa commit và gửi, hay broker không kết nối được, thì dòng còn lại và `ResubmitStatsRefreshJob` gửi lại (mặc định mỗi phút cho event cũ hơn 1 phút, `app.stats-refresh.resubmit-*`; ShedLock để chỉ một instance gửi lại).
+  - Modulith ghi như vậy cho **mọi** `@TransactionalEventListener`, nên event WebSocket của `DashboardEventPublisher` (#13) cũng đi qua bảng này. Listener đó bắt lỗi STOMP nên luôn xong và dòng bị xóa ngay; nếu bị gửi lại thì trang chỉ tải lại biểu đồ.
 - **Listener**: tính lại `daily_platform_stats` từ `fromDate` tới hôm nay (xóa + `INSERT … SELECT` trong một transaction READ COMMITTED, xem `01-thiet-ke-csdl.md`), điền `import_batches.stats_refreshed_at` nếu có `batchId`, rồi gửi WebSocket `STATS_UPDATED` (#13). Một lần tính lại tại một thời điểm trên mọi instance: queue `exclusive` (broker chỉ giao message cho một consumer, consumer khác chỉ nhận thay khi consumer đó ngắt kết nối), và mỗi instance chỉ có một luồng listener. Không có `exclusive` thì hai instance tính lại cùng một ngày song song sẽ deadlock hoặc trùng khóa chính của `daily_platform_stats` (đã gặp khi test có nhiều consumer).
-- **Gửi lỗi**: broker không kết nối được lúc gửi (sau commit) thì log `ERROR`, không ném lỗi cho request đã commit. Message chỉ có id và ngày; kiểu Java đi theo alias `_type` = `stats-refresh` (`JmsConfig`), không theo tên class. Tính lại từ dữ liệu gốc nên nhận trùng message vẫn đúng (**issue #12** yêu cầu idempotent).
+- **Gửi lỗi**: broker không kết nối được lúc gửi (sau commit) thì request đã commit vẫn thành công, event nằm lại trong `EVENT_PUBLICATION` để gửi lại như trên. Message chỉ có id và ngày; kiểu Java đi theo alias `_type` = `stats-refresh` (`JmsConfig`), không theo tên class. Tính lại từ dữ liệu gốc nên nhận trùng message vẫn đúng (**issue #12** yêu cầu idempotent).
 - **Retry và DLQ** (**đề yêu cầu**): session có transaction; listener ném exception thì broker giao lại, tối đa vài lần có độ trễ, sau đó chuyển sang dead letter queue. Cấu hình ở broker (`docker/artemis/broker.properties`, chép đè lên cấu hình của image, Docker Compose và test dùng chung): giao lại sau 1, 2, 4 giây, lỗi lần thứ 4 thì chuyển sang `analytics.stats-refresh.dlq`; hai queue được khai báo sẵn để giữ message cả khi chưa app nào kết nối. Một listener trên DLQ log `ERROR` kèm nội dung message để biết message nào bị bỏ.
 - Message chỉ chứa id và ngày, không chứa dữ liệu bài viết hay token.
 
