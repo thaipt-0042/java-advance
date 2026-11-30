@@ -81,10 +81,11 @@ class StatsMessagingTests {
 
     @Test
     void aSendThatFailsIsKeptWithTheCommittedChangeAndSentWhenResubmitted() {
-        // A day of its own, so this test's publication is told apart from the others'.
+        // A day of its own, so this test's publication is told apart from the others'. Neither send reaches the
+        // broker: a refresh from 2001 would recompute thousands of days and hold up the queue for the next tests.
         Instant capturedAt = Instant.parse("2001-07-01T03:00:00Z");
         StatsRefreshMessage expected = StatsRefreshMessage.metricsChanged(LocalDate.of(2001, 7, 1));
-        doThrow(new UncategorizedJmsException("broker down")).doCallRealMethod().when(jmsTemplate)
+        doThrow(new UncategorizedJmsException("broker down")).doNothing().when(jmsTemplate)
                 .convertAndSend(StatsRefreshQueues.QUEUE, expected);
 
         // The broker is down at commit: the change still commits and the caller gets no error.
