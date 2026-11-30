@@ -146,7 +146,11 @@ class JobApiTests extends ApiTestBase {
         return ((Number) JsonPath.read(body, "$.runId")).longValue();
     }
 
-    /** Polls the latest run until {@code runId} is no longer RUNNING (another run can't start meanwhile). */
+    /**
+     * Polls the latest run until {@code runId} is no longer RUNNING (another run can't start meanwhile), then waits
+     * for the job lock: {@code JobLauncher} releases it just after the run is recorded as finished, and a next run
+     * started in between would get 409.
+     */
     private Map<String, Object> awaitFinished(long runId) throws Exception {
         long deadline = System.nanoTime() + Duration.ofSeconds(60).toNanos();
         while (System.nanoTime() < deadline) {
@@ -155,11 +159,25 @@ class JobApiTests extends ApiTestBase {
                     .andReturn().getResponse().getContentAsString();
             Map<String, Object> latest = JsonPath.read(body, "$");
             if (((Number) latest.get("runId")).longValue() == runId && !"RUNNING".equals(latest.get("status"))) {
+                awaitLockReleased(deadline);
                 return latest;
             }
             Thread.sleep(50);
         }
         throw new AssertionError("Run " + runId + " did not finish");
+    }
+
+    private void awaitLockReleased(long deadline) throws InterruptedException {
+        while (System.nanoTime() < deadline) {
+            Optional<SimpleLock> lock = lockProvider.lock(new LockConfiguration(Instant.now(),
+                    MetricsJobProperties.LOCK_NAME, Duration.ofSeconds(10), Duration.ZERO));
+            if (lock.isPresent()) {
+                lock.get().unlock();
+                return;
+            }
+            Thread.sleep(20);
+        }
+        throw new AssertionError("Job lock not released");
     }
 
     private SimpleLock lock() {
