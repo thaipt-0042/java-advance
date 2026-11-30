@@ -7,6 +7,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 
+import com.sunasterisk.socialanalytics.service.StatsRefreshMessage;
 import java.time.LocalDate;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -22,7 +23,7 @@ class StatsRefreshPublisherTests {
     void anUnreachableBrokerIsLoggedNotThrownAtTheCommittedChange(CapturedOutput output) {
         JmsTemplate jmsTemplate = mock(JmsTemplate.class);
         doThrow(new UncategorizedJmsException("broker down")).when(jmsTemplate)
-                .convertAndSend(eq(StatsRefreshMessage.QUEUE), any(Object.class));
+                .convertAndSend(eq(StatsRefreshQueues.QUEUE), any(Object.class));
 
         assertThatCode(() -> new StatsRefreshPublisher(jmsTemplate)
                 .send(StatsRefreshMessage.metricsChanged(LocalDate.of(2026, 3, 1)))).doesNotThrowAnyException();

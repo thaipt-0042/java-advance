@@ -5,7 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
-import com.sunasterisk.socialanalytics.messaging.StatsRefreshMessage;
+import com.sunasterisk.socialanalytics.service.StatsRefreshMessage;
 import jakarta.jms.TextMessage;
 import java.time.LocalDate;
 import java.util.concurrent.atomic.AtomicInteger;

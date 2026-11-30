@@ -1,6 +1,6 @@
 package com.sunasterisk.socialanalytics.config;
 
-import com.sunasterisk.socialanalytics.messaging.StatsRefreshMessage;
+import com.sunasterisk.socialanalytics.service.StatsRefreshMessage;
 import java.util.Map;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;

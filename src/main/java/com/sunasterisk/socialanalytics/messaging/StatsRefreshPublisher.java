@@ -1,5 +1,6 @@
 package com.sunasterisk.socialanalytics.messaging;
 
+import com.sunasterisk.socialanalytics.service.StatsRefreshMessage;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.jms.JmsException;
@@ -30,11 +31,11 @@ public class StatsRefreshPublisher {
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
     public void send(StatsRefreshMessage message) {
         try {
-            jmsTemplate.convertAndSend(StatsRefreshMessage.QUEUE, message);
+            jmsTemplate.convertAndSend(StatsRefreshQueues.QUEUE, message);
             log.debug("Sent {}", message);
         } catch (JmsException ex) {
             log.error("Could not send {} to {}; statistics from {} are stale until the next refresh", message,
-                    StatsRefreshMessage.QUEUE, message.fromDate(), ex);
+                    StatsRefreshQueues.QUEUE, message.fromDate(), ex);
         }
     }
 }

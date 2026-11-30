@@ -8,6 +8,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 
 import com.sunasterisk.socialanalytics.service.StatsChanges;
+import com.sunasterisk.socialanalytics.service.StatsRefreshMessage;
 import com.sunasterisk.socialanalytics.support.StatsQueue;
 import com.sunasterisk.socialanalytics.support.TestcontainersConfiguration;
 import java.time.Duration;
@@ -58,11 +59,11 @@ class StatsMessagingTests {
         transaction.executeWithoutResult(status -> {
             statsChanges.snapshotsChanged(capturedAt);
             // Still inside the transaction: nothing sent yet.
-            verify(jmsTemplate, never()).convertAndSend(eq(StatsRefreshMessage.QUEUE), any(Object.class));
+            verify(jmsTemplate, never()).convertAndSend(eq(StatsRefreshQueues.QUEUE), any(Object.class));
         });
 
         // 18:00 UTC is 01:00 the next day in Vietnam.
-        verify(jmsTemplate).convertAndSend(StatsRefreshMessage.QUEUE,
+        verify(jmsTemplate).convertAndSend(StatsRefreshQueues.QUEUE,
                 StatsRefreshMessage.metricsChanged(LocalDate.of(2026, 3, 2)));
     }
 
@@ -73,7 +74,7 @@ class StatsMessagingTests {
             status.setRollbackOnly();
         });
 
-        verify(jmsTemplate, never()).convertAndSend(eq(StatsRefreshMessage.QUEUE), any(Object.class));
+        verify(jmsTemplate, never()).convertAndSend(eq(StatsRefreshQueues.QUEUE), any(Object.class));
     }
 
     @Test
@@ -82,7 +83,7 @@ class StatsMessagingTests {
         StatsQueue.awaitDrained(jmsTemplate);
         String marker = "poison-" + Instant.now().toEpochMilli();
         // Claims to be a refresh message but isn't valid JSON: conversion fails on every delivery.
-        jmsTemplate.send(StatsRefreshMessage.QUEUE, session -> {
+        jmsTemplate.send(StatsRefreshQueues.QUEUE, session -> {
             var message = session.createTextMessage("{not json " + marker);
             message.setStringProperty("_type", "stats-refresh");
             return message;
@@ -98,21 +99,21 @@ class StatsMessagingTests {
         assertThat(Duration.ofNanos(System.nanoTime() - start)).as("after the redelivery delays")
                 .isGreaterThanOrEqualTo(Duration.ofSeconds(7));
         assertThat(deadLetterLine(output, marker)).contains("ERROR")
-                .contains("from " + StatsRefreshMessage.QUEUE);
+                .contains("from " + StatsRefreshQueues.QUEUE);
         assertThat(output.getOut().lines().filter(line -> line.contains("Execution of JMS message listener failed")))
                 .as("failed deliveries").hasSize(4);
     }
 
     private static String deadLetterLine(CapturedOutput output, String marker) {
         return output.getOut().lines()
-                .filter(line -> line.contains("moved to " + StatsRefreshMessage.DEAD_LETTER_QUEUE)
+                .filter(line -> line.contains("moved to " + StatsRefreshQueues.DEAD_LETTER_QUEUE)
                         && line.contains(marker))
                 .findFirst().orElse(null);
     }
 
     @Test
     void aValidMessageIsProcessedByTheListener(CapturedOutput output) {
-        jmsTemplate.convertAndSend(StatsRefreshMessage.QUEUE, StatsRefreshMessage.metricsChanged(LocalDate.now()));
+        jmsTemplate.convertAndSend(StatsRefreshQueues.QUEUE, StatsRefreshMessage.metricsChanged(LocalDate.now()));
 
         long deadline = System.nanoTime() + Duration.ofSeconds(20).toNanos();
         while (!output.getOut().contains("Recomputed statistics")) {
