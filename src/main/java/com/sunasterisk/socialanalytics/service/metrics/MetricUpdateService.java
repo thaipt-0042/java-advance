@@ -1,6 +1,6 @@
 package com.sunasterisk.socialanalytics.service.metrics;
 
-import com.sunasterisk.socialanalytics.config.MetricsJobProperties;
+import com.sunasterisk.socialanalytics.config.properties.MetricsJobProperties;
 import com.sunasterisk.socialanalytics.dto.LatestRunResponse;
 import com.sunasterisk.socialanalytics.entity.MetricUpdateRun;
 import com.sunasterisk.socialanalytics.entity.RunStatus;
@@ -20,6 +20,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.function.Consumer;
@@ -53,6 +54,7 @@ public class MetricUpdateService {
     private static final Logger log = LoggerFactory.getLogger(MetricUpdateService.class);
 
     static final String INTERRUPTED = "Bị ngắt: ứng dụng dừng khi job đang chạy";
+    private static final String TIMED_OUT = "Quá thời gian chờ";
 
     private final MetricUpdateRunRepository runRepository;
     private final AccountPostRepository accountPostRepository;
@@ -140,17 +142,24 @@ public class MetricUpdateService {
      * Updates every account in parallel and records the outcome. Accounts not done within
      * {@code app.metrics-job.account-timeout} count as failed. Never throws: an unexpected error marks the run
      * FAILED.
+     *
+     * <p>At most one task per thread of the pool is handed to it at a time (a semaphore): the other accounts wait
+     * for a free thread here, instead of filling the executor's queue and being rejected. One deadline, counted from
+     * the start of the run, bounds both the wait for a thread and the wait for the results: accounts that never got
+     * a thread count as failed and are not queued, so nothing queued is left to run after the run has ended.
      */
     public void execute(long runId) {
         MetricUpdateRun run = runRepository.findById(runId)
                 .orElseThrow(() -> new IllegalStateException("Run " + runId + " not found"));
         try {
+            long deadline = System.nanoTime() + properties.accountTimeout().toNanos();
             List<Account> accounts = accountPostRepository.findAccounts();
             log.info("Metrics job run {} ({}): {} accounts", runId, run.getTriggerType(), accounts.size());
+            Semaphore threads = new Semaphore(properties.pool().maxSize());
             List<CompletableFuture<AccountResult>> tasks = accounts.stream()
-                    .map(account -> submit(runId, run.getStartedAt(), account))
+                    .map(account -> submit(runId, run.getStartedAt(), account, threads, deadline))
                     .toList();
-            List<AccountResult> results = await(runId, accounts, tasks);
+            List<AccountResult> results = await(runId, accounts, tasks, deadline);
             finish(runId, results);
         } catch (RuntimeException ex) {
             log.error("Metrics job run {} failed", runId, ex);
@@ -158,10 +167,23 @@ public class MetricUpdateService {
         }
     }
 
-    private CompletableFuture<AccountResult> submit(long runId, Instant capturedAt, Account account) {
+    /** Waits for a free thread until the deadline, then hands the account to the pool. */
+    private CompletableFuture<AccountResult> submit(long runId, Instant capturedAt, Account account,
+            Semaphore threads, long deadline) {
         try {
-            return accountUpdater.update(runId, capturedAt, account);
+            if (!threads.tryAcquire(Math.max(0, deadline - System.nanoTime()), TimeUnit.NANOSECONDS)) {
+                log.warn("Metrics job run {}: account {} got no thread before the deadline", runId, account);
+                return CompletableFuture.completedFuture(AccountResult.failed(account, TIMED_OUT));
+            }
+        } catch (InterruptedException ex) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("Interrupted while waiting for a thread", ex);
+        }
+        try {
+            return accountUpdater.update(runId, capturedAt, account)
+                    .whenComplete((result, error) -> threads.release());
         } catch (TaskRejectedException ex) {
+            threads.release();
             log.warn("Metrics job run {}: account {} not queued: {}", runId, account, ex.getMessage());
             return CompletableFuture.completedFuture(AccountResult.failed(account, "Hàng đợi của job đã đầy"));
         }
@@ -169,8 +191,7 @@ public class MetricUpdateService {
 
     /** Results in the order of the accounts; past the deadline, unfinished accounts count as failed. */
     private List<AccountResult> await(long runId, List<Account> accounts,
-            List<CompletableFuture<AccountResult>> tasks) {
-        long deadline = System.nanoTime() + properties.accountTimeout().toNanos();
+            List<CompletableFuture<AccountResult>> tasks, long deadline) {
         List<AccountResult> results = new ArrayList<>(tasks.size());
         for (int i = 0; i < tasks.size(); i++) {
             try {
@@ -179,7 +200,7 @@ public class MetricUpdateService {
             } catch (TimeoutException ex) {
                 log.warn("Metrics job run {}: account {} not done after {}", runId, accounts.get(i),
                         properties.accountTimeout());
-                results.add(AccountResult.failed(accounts.get(i), "Quá thời gian chờ"));
+                results.add(AccountResult.failed(accounts.get(i), TIMED_OUT));
             } catch (ExecutionException ex) {
                 results.add(AccountResult.failed(accounts.get(i), String.valueOf(ex.getCause())));
             } catch (InterruptedException ex) {

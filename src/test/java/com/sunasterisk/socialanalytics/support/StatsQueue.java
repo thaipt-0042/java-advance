@@ -2,7 +2,7 @@ package com.sunasterisk.socialanalytics.support;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import com.sunasterisk.socialanalytics.messaging.StatsRefreshMessage;
+import com.sunasterisk.socialanalytics.messaging.StatsRefreshQueues;
 import java.time.Duration;
 import org.springframework.jms.core.JmsTemplate;
 
@@ -18,7 +18,7 @@ public final class StatsQueue {
 
     public static void awaitDrained(JmsTemplate jmsTemplate) throws InterruptedException {
         long start = System.nanoTime();
-        while (Boolean.TRUE.equals(jmsTemplate.browse(StatsRefreshMessage.QUEUE,
+        while (Boolean.TRUE.equals(jmsTemplate.browse(StatsRefreshQueues.QUEUE,
                 (session, browser) -> browser.getEnumeration().hasMoreElements()))) {
             assertThat(Duration.ofNanos(System.nanoTime() - start)).as("statistics queue drained")
                     .isLessThan(Duration.ofMinutes(5));

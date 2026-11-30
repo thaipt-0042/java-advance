@@ -82,7 +82,9 @@ public class ReportService {
             } while (page.size() == PAGE_SIZE);
             SheetWriter<DailyReportRow> daily = excelWriter.addSheet(file, "Daily", DailyReportRow.class);
             dailyStatsRepository.find(filter.from(), filter.to(), filter.platform())
-                    .forEach(stats -> daily.append(DailyReportRow.from(stats)));
+                    .forEach(stats -> daily.append(new DailyReportRow(stats.statDate(), stats.platform(),
+                            stats.postsTracked(), stats.postsMeasured(), stats.likes(), stats.shares(),
+                            stats.comments(), stats.followers())));
             log.info("Exported {} posts and {} daily rows (filter {})", posts.rowCount(), daily.rowCount(), filter);
             return new ExportedReport("social-report-%s.xlsx".formatted(LocalDate.now(clock)), file);
         } catch (RuntimeException ex) {

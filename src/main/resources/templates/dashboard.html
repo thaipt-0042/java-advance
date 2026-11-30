@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="vi" xmlns:th="http://www.thymeleaf.org">
+<html lang="vi" xmlns:th="http://www.thymeleaf.org" xmlns:sec="http://www.thymeleaf.org/extras/spring-security">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -14,7 +14,8 @@
     <span class="brand">Social Analytics</span>
     <span class="user">
         <span th:text="${username}">demo-admin</span>
-        <span class="role" th:text="${admin} ? 'ADMIN' : 'USER'">ADMIN</span>
+        <span class="role" sec:authorize="hasRole('ADMIN')">ADMIN</span>
+        <span class="role" sec:authorize="!hasRole('ADMIN')">USER</span>
         <!-- Plain form post: Thymeleaf adds the _csrf hidden field -->
         <form th:action="@{/logout}" method="post" class="inline">
             <button type="submit" class="link">Đăng xuất</button>
@@ -53,8 +54,8 @@
             <dd id="latest-run" th:unless="${view.runId}">Job chưa chạy lần nào</dd>
         </dl>
 
-        <!-- ADMIN only; the server checks the role too (SecurityConfig) -->
-        <form th:if="${admin}" th:action="@{/dashboard/update-metrics}" method="post" id="run-job">
+        <!-- Shown to whoever SecurityConfig lets post to this URL, which also checks the post itself -->
+        <form sec:authorize-url="POST /dashboard/update-metrics" th:action="@{/dashboard/update-metrics}" method="post" id="run-job">
             <button type="submit">Chạy job ngay</button>
         </form>
     </section>
