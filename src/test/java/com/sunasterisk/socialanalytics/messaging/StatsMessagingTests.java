@@ -1,10 +1,13 @@
 package com.sunasterisk.socialanalytics.messaging;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.clearInvocations;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 
 import com.sunasterisk.socialanalytics.service.StatsChanges;
@@ -22,7 +25,10 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.context.annotation.Import;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jms.UncategorizedJmsException;
 import org.springframework.jms.core.JmsTemplate;
+import org.springframework.modulith.events.IncompleteEventPublications;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -43,6 +49,12 @@ class StatsMessagingTests {
 
     @Autowired
     private PlatformTransactionManager transactionManager;
+
+    @Autowired
+    private IncompleteEventPublications incompletePublications;
+
+    @Autowired
+    private JdbcTemplate jdbcTemplate;
 
     private TransactionTemplate transaction;
 
@@ -65,6 +77,30 @@ class StatsMessagingTests {
         // 18:00 UTC is 01:00 the next day in Vietnam.
         verify(jmsTemplate).convertAndSend(StatsRefreshQueues.QUEUE,
                 StatsRefreshMessage.metricsChanged(LocalDate.of(2026, 3, 2)));
+    }
+
+    @Test
+    void aSendThatFailsIsKeptWithTheCommittedChangeAndSentWhenResubmitted() {
+        // A day of its own, so this test's publication is told apart from the others'.
+        Instant capturedAt = Instant.parse("2001-07-01T03:00:00Z");
+        StatsRefreshMessage expected = StatsRefreshMessage.metricsChanged(LocalDate.of(2001, 7, 1));
+        doThrow(new UncategorizedJmsException("broker down")).doCallRealMethod().when(jmsTemplate)
+                .convertAndSend(StatsRefreshQueues.QUEUE, expected);
+
+        // The broker is down at commit: the change still commits and the caller gets no error.
+        assertThatCode(() -> transaction.executeWithoutResult(status -> statsChanges.snapshotsChanged(capturedAt)))
+                .doesNotThrowAnyException();
+        assertThat(publications("2001-07-01")).as("kept to be sent again").isEqualTo(1);
+
+        incompletePublications.resubmitIncompletePublicationsOlderThan(Duration.ZERO);
+
+        verify(jmsTemplate, times(2)).convertAndSend(StatsRefreshQueues.QUEUE, expected);
+        assertThat(publications("2001-07-01")).as("deleted once sent").isZero();
+    }
+
+    private long publications(String fromDate) {
+        return jdbcTemplate.queryForObject("select count(*) from EVENT_PUBLICATION where SERIALIZED_EVENT like ?",
+                Long.class, "%\"" + fromDate + "\"%");
     }
 
     @Test

@@ -80,7 +80,7 @@ docker compose up -d
 | `dev` | như mặc định, thêm: bật Swagger/OpenAPI, form đăng nhập demo, seed dữ liệu mẫu khi DB trống, log package app ở `DEBUG` |
 | `test` | MySQL 8.4 và Artemis qua Testcontainers, form đăng nhập demo với mật khẩu cố định, chỉ log ra console |
 
-Các biến cấu hình (`DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USERNAME`, `DB_PASSWORD`, `PORT`, `FORWARD_HEADERS_STRATEGY`, `APP_TIME_ZONE`, `ARTEMIS_HOST`, `ARTEMIS_PORT`, `ARTEMIS_USER`, `ARTEMIS_PASSWORD`, `METRICS_JOB_CRON`, `METRICS_JOB_THREADS`, `APP_DEMO_ADMIN_PASSWORD`, `APP_DEMO_USER_PASSWORD`, `SPRING_PROFILES_ACTIVE`) xem trong `.env.example`.
+Các biến cấu hình (`DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USERNAME`, `DB_PASSWORD`, `PORT`, `FORWARD_HEADERS_STRATEGY`, `APP_TIME_ZONE`, `ARTEMIS_HOST`, `ARTEMIS_PORT`, `ARTEMIS_USER`, `ARTEMIS_PASSWORD`, `METRICS_JOB_CRON`, `METRICS_JOB_THREADS`, `STATS_RESUBMIT_CRON`, `APP_DEMO_ADMIN_PASSWORD`, `APP_DEMO_USER_PASSWORD`, `SPRING_PROFILES_ACTIVE`) xem trong `.env.example`.
 
 ### Đăng nhập và quyền
 
@@ -183,7 +183,7 @@ Bảng được tính lại qua queue `analytics.stats-refresh` trên Apache Art
 | `METRICS_UPDATED` | job chạy xong và có ghi snapshot | ngày bắt đầu chạy |
 | `METRICS_CHANGED` | thêm / sửa / xóa snapshot, đổi `accountName` hoặc xóa bài qua API, seed dữ liệu `dev` | ngày sớm nhất bị ảnh hưởng |
 
-- Message chỉ gửi **sau khi transaction commit** (`@TransactionalEventListener(AFTER_COMMIT)`); rollback thì không gửi. Broker không kết nối được thì lỗi được log, request vẫn thành công; thống kê cập nhật ở message kế tiếp (job mỗi giờ tính lại hôm nay).
+- Message chỉ gửi **sau khi transaction commit** (`@TransactionalEventListener(AFTER_COMMIT)`); rollback thì không gửi. Mỗi event được Spring Modulith ghi vào bảng `EVENT_PUBLICATION` cùng transaction với thay đổi, gửi xong thì xóa. Broker không kết nối được thì lỗi được log, request vẫn thành công, event ở lại bảng và job `ResubmitStatsRefreshJob` (mỗi phút, ShedLock, `STATS_RESUBMIT_CRON`) gửi bù các event hụt từ 1 phút trước trở về khi broker chạy lại.
 - Listener chạy một luồng, tính lại từng ngày từ `fromDate` tới hôm nay trong một transaction (xóa dòng của ngày rồi `INSERT … SELECT` từ dữ liệu gốc), nên nhận trùng message vẫn ra cùng kết quả. Transaction ở READ COMMITTED để `INSERT … SELECT` không khóa các dòng `posts` / `social_metrics` đang đọc.
 - Listener lỗi (kể cả message không đọc được) thì broker giao lại sau 1, 2, 4 giây; lỗi lần thứ 4 thì chuyển sang `analytics.stats-refresh.dlq` và được log `ERROR` kèm nội dung. Cấu hình ở `docker/artemis/broker.properties` (Docker Compose và test dùng chung).
 - Import xong thì `import_batches.stats_refreshed_at` được điền khi thống kê đã tính lại.
@@ -205,7 +205,7 @@ Bảng được tính lại qua queue `analytics.stats-refresh` trên Apache Art
 | Đọc / ghi Excel | `excel/ExcelReaderTests`, `ExcelWriterTests` | Unit test, file `.xlsx` tạo và đọc lại trong bộ nhớ (`support/Xlsx`, không commit file nhị phân) |
 | Job | `service/metrics/*Tests`, `client/MockSocialMetricsClientTests`, `controller/JobApiTests` | Service với Mockito (tài khoản lỗi, quá thời gian, hàng đợi đầy, khóa đang bị giữ); updater và API trên MySQL thật (bài bị xóa giữa chừng, lần chạy bỏ dở, lịch chạy bỏ lượt khi bị khóa) |
 | Trang web | `web/DashboardControllerTests`, `security/LoginFlowApiTests` | `@WebMvcTest` với template và security thật (giờ Việt Nam, nút chỉ cho `ADMIN`, trang lỗi); server thật: đăng nhập rồi bấm nút với `_csrf` của form |
-| JMS và thống kê | `messaging/*Tests`, `repository/DailyStatsRepositoryTests`, `service/Stats*Tests` | Broker thật (Testcontainers): chỉ gửi sau commit, rollback thì không gửi, message lỗi 4 lần vào DLQ; truy vấn thống kê với ví dụ Q12 trên MySQL |
+| JMS và thống kê | `messaging/*Tests`, `repository/DailyStatsRepositoryTests`, `service/Stats*Tests` | Broker thật (Testcontainers): chỉ gửi sau commit, rollback thì không gửi, gửi hụt thì giữ event rồi gửi bù, message lỗi 4 lần vào DLQ; truy vấn thống kê với ví dụ Q12 trên MySQL |
 | Quyền truy cập | `security/SecurityConfigTests`, `DemoLoginDisabledTests` | `@WebMvcTest` với cấu hình security thật: 401/403, CSRF, đường dẫn không khai báo, đăng nhập demo |
 | Server thật | `controller/ForwardedHeadersApiTests`, `ImportUploadLimitApiTests`, `security/LoginFlowApiTests` | `RANDOM_PORT` + `java.net.http` (`support/LoginSession` đăng nhập như trình duyệt): những gì Tomcat làm mà MockMvc bỏ qua (header proxy, giới hạn upload, cookie CSRF) |
 

@@ -23,6 +23,7 @@
         <excel-streaming-reader.version>6.0.0</excel-streaming-reader.version>
         <poi.version>6.0.0</poi.version>
         <shedlock.version>7.11.0</shedlock.version>
+        <spring-modulith.version>2.1.3</spring-modulith.version>
         <argLine/>
     </properties>
 
@@ -97,6 +98,12 @@
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-artemis</artifactId>
+        </dependency>
+        <!-- Refresh events stored in MySQL with the change (event_publication), sent again if the send failed -->
+        <dependency>
+            <groupId>org.springframework.modulith</groupId>
+            <artifactId>spring-modulith-starter-jdbc</artifactId>
+            <version>${spring-modulith.version}</version>
         </dependency>
 
         <!-- Background job: one run at a time across instances (lock table in MySQL) -->
