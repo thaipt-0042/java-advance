@@ -79,14 +79,19 @@ class DashboardControllerTests {
 
     @Test
     void onlyAdminsSeeTheRunButtonWhichCarriesTheCsrfField() throws Exception {
+        // The button asks SecurityConfig's rule for POST /dashboard/update-metrics (sec:authorize-url).
         when(metricUpdateService.latest()).thenReturn(PARTIAL_RUN);
 
         mockMvc.perform(get("/dashboard").with(user("viewer").roles("USER")))
-                .andExpect(content().string(not(containsString("Chạy job ngay"))));
+                .andExpect(content().string(allOf(not(containsString("Chạy job ngay")),
+                        containsString("<span class=\"role\">USER</span>"),
+                        not(containsString("<span class=\"role\">ADMIN</span>")))));
         mockMvc.perform(get("/dashboard").with(user("boss").roles("ADMIN")))
                 .andExpect(content().string(allOf(containsString("Chạy job ngay"),
                         containsString("action=\"/dashboard/update-metrics\""),
-                        containsString("name=\"_csrf\""))));
+                        containsString("name=\"_csrf\""),
+                        containsString("<span class=\"role\">ADMIN</span>"),
+                        not(containsString("<span class=\"role\">USER</span>")))));
     }
 
     @Test

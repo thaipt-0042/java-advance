@@ -11,7 +11,7 @@ Mini project của khóa **Java Spring Boot – Advance**: ứng dụng web giú
 | Database | MySQL 8.4 (JPA / Hibernate), migration bằng Flyway |
 | API Docs | springdoc-openapi (Swagger UI) |
 | Security | Spring Security 7 (form login demo ở `dev`, CSRF) |
-| Giao diện | Thymeleaf (`templates/`), CSS trong `static/css` |
+| Giao diện | Thymeleaf (`templates/`, dialect `sec:` của thymeleaf-extras-springsecurity6), CSS trong `static/css` |
 | Excel | Apache POI (`poi-ooxml`) |
 | Background job | `@Scheduled` + `@Async` (`ThreadPoolTaskExecutor`), ShedLock trên MySQL |
 | Messaging | JMS, Apache Artemis 2.53 (trước đây là ActiveMQ Artemis), chạy bằng Docker Compose |
@@ -160,16 +160,16 @@ Job `updateSocialMetricsJob` chạy mỗi giờ (`METRICS_JOB_CRON`, mặc đị
 - Ghi một snapshot cho mỗi bài trong một transaction ngắn. Mọi snapshot của một lần chạy có chung `capturedAt` là lúc bắt đầu chạy; `followers` là của tài khoản.
 - Một tài khoản lỗi không dừng các tài khoản khác. Kết quả ghi vào `metric_update_runs`: `SUCCEEDED`, `PARTIAL` (một số tài khoản lỗi, có tên trong `errorMessage`) hoặc `FAILED`. Quá `app.metrics-job.account-timeout` (mặc định 5 phút) thì tài khoản chưa xong tính là lỗi.
 
-**Không chạy chồng**, kể cả khi chạy nhiều instance: khóa ShedLock `metrics-job` trên bảng `shedlock` của MySQL, thời gian theo đồng hồ của DB. Lần chạy theo lịch không lấy được khóa thì bỏ qua lượt đó. Instance chết giữa chừng thì khóa tự hết hạn sau `app.metrics-job.lock-at-most-for` (mặc định 10 phút); lần chạy sau đánh dấu lần chạy bỏ dở là `FAILED`.
+**Không chạy chồng**, kể cả khi chạy nhiều instance: khóa ShedLock `metrics-job` trên bảng `shedlock` của MySQL, thời gian theo đồng hồ của DB. Lần chạy theo lịch không lấy được khóa thì bỏ qua lượt đó. Lần chạy theo lịch giữ khóa ít nhất 30 giây dù chạy xong sớm hơn, để instance có đồng hồ chậm hơn không chạy thêm lần nữa trong cùng giờ. Instance chết giữa chừng thì khóa tự hết hạn sau `app.metrics-job.lock-at-most-for` (mặc định 10 phút); lần chạy sau đánh dấu lần chạy bỏ dở là `FAILED`.
 
 **API:**
 
-- `POST /api/v1/jobs/update-metrics` (`ADMIN`, CSRF): chạy ngay, chạy nền, trả 202 `{runId}`. Job đang chạy (ở bất kỳ instance nào) thì 409.
+- `POST /api/v1/jobs/update-metrics` (`ADMIN`, CSRF): chạy ngay, chạy nền, trả 202 `{runId}`. Job đang chạy (ở bất kỳ instance nào), hoặc lần chạy theo lịch vừa xong chưa quá 30 giây, thì 409.
 - `GET /api/v1/jobs/update-metrics/latest`: lần chạy gần nhất (`status`, `triggerType`, `startedAt`, `finishedAt`, số tài khoản, số tài khoản lỗi, số snapshot, `errorMessage`) và `lastUpdatedAt` (lần `SUCCEEDED` / `PARTIAL` gần nhất). Chưa chạy lần nào thì các trường là `null`.
 
 **Dashboard** (`/dashboard`, cần đăng nhập): "Cập nhật lần cuối" (lần `SUCCEEDED` / `PARTIAL` gần nhất) và trạng thái lần chạy gần nhất, theo giờ `APP_TIME_ZONE`. `ADMIN` có nút "Chạy job ngay": form gửi thường kèm trường ẩn `_csrf`, chạy xong request thì quay lại dashboard với thông báo "đã bắt đầu" hoặc "job đang chạy".
 
-Cấu hình sai (cron, kích thước pool, `lock-at-most-for` không dài hơn `account-timeout` ít nhất 1 phút, tỷ lệ lỗi ngoài 0..1) thì app không khởi động.
+Cấu hình sai (cron, kích thước pool, `account-timeout` dưới 1 giây, `lock-at-most-for` không dài hơn `account-timeout` ít nhất 1 phút, tỷ lệ lỗi ngoài 0..1) thì app không khởi động.
 
 ## Thống kê tổng hợp và JMS
 

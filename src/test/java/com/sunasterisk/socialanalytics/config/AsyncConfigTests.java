@@ -3,6 +3,7 @@ package com.sunasterisk.socialanalytics.config;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.sunasterisk.socialanalytics.config.properties.MetricsJobProperties;
 import com.zaxxer.hikari.HikariDataSource;
 import java.time.Duration;
 import org.junit.jupiter.api.Test;
