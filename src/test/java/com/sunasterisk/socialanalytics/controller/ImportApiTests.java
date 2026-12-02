@@ -64,7 +64,7 @@ class ImportApiTests extends ApiTestBase {
 
     @Test
     void anImportRefreshesTheStatisticsThroughTheQueue() throws Exception {
-        StatsQueue.awaitDrained(jmsTemplate);
+        StatsQueue.awaitDrained(jmsTemplate, jdbcTemplate);
         String t = token();
         String body = importFile(t + ".xlsx", Xlsx.of(POST_HEADER,
                         row("TWITTER", t + "-1", "page-" + t, null, null, null, 7, 1, 2, 300)))
