@@ -107,8 +107,9 @@
           refreshRunStatus().catch(console.error);
         }
       });
-      // Anything missed while disconnected.
+      // Anything missed while disconnected: STATS_UPDATED and JOB_FINISHED alike.
       loadChart().catch(console.error);
+      refreshRunStatus().catch(console.error);
     };
     client.onWebSocketClose = () => setLive('disconnected', 'Mất kết nối, đang thử lại…');
     client.onStompError = (frame) => {
