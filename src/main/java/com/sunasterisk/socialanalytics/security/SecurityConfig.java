@@ -9,6 +9,7 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.annotation.Order;
 import org.springframework.http.HttpMethod;
+import org.springframework.http.client.ClientHttpRequestFactory;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
@@ -21,8 +22,11 @@ import org.springframework.security.oauth2.client.registration.ClientRegistratio
 import org.springframework.security.oauth2.client.registration.InMemoryClientRegistrationRepository;
 import org.springframework.security.provisioning.InMemoryUserDetailsManager;
 import org.springframework.security.web.AuthenticationEntryPoint;
+import org.springframework.security.web.DefaultRedirectStrategy;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.access.AccessDeniedHandler;
+import org.springframework.security.web.authentication.AnonymousAuthenticationFilter;
+import org.springframework.security.web.authentication.AuthenticationFailureHandler;
 import org.springframework.security.web.authentication.LoginUrlAuthenticationEntryPoint;
 import org.springframework.security.web.csrf.CookieCsrfTokenRepository;
 import org.springframework.web.servlet.HandlerExceptionResolver;
@@ -55,6 +59,16 @@ public class SecurityConfig {
 
     static final String LOGIN_PAGE = "/login";
 
+    static final String SOCIAL_LOGIN_HTTP = "socialLoginHttp";
+
+    /**
+     * A failed login goes back to {@code /login?error}, whose page only reads that parameter. Unlike
+     * {@code failureUrl(...)}, nothing is kept in the session: the exception holds the login attempt (the password
+     * typed, or the client registration with its secret), and the session is stored in MySQL.
+     */
+    private static final AuthenticationFailureHandler LOGIN_FAILED = (request, response, exception) ->
+            new DefaultRedirectStrategy().sendRedirect(request, response, LOGIN_PAGE + "?error");
+
     static final String[] PUBLIC_WEB_PATHS = {
         "/login", "/oauth2/authorization/*", "/login/oauth2/code/*", "/error", "/css/**", "/js/**", "/favicon.ico",
         "/actuator/health", "/actuator/health/**",
@@ -65,7 +79,7 @@ public class SecurityConfig {
     @Bean
     @Order(1)
     SecurityFilterChain apiSecurityFilterChain(HttpSecurity http, AuthenticationEntryPoint problemEntryPoint,
-            AccessDeniedHandler problemAccessDeniedHandler) {
+            AccessDeniedHandler problemAccessDeniedHandler, SocialLoginProperties socialLogin) {
         http.securityMatcher("/api/**")
                 .authorizeHttpRequests(requests -> requests
                         .requestMatchers(HttpMethod.GET, "/api/v1/**").authenticated()
@@ -78,7 +92,8 @@ public class SecurityConfig {
                         .authenticationEntryPoint(problemEntryPoint)
                         .accessDeniedHandler(problemAccessDeniedHandler))
                 // A 401 on the API must not make the next login redirect to an API URL.
-                .requestCache(cache -> cache.disable());
+                .requestCache(cache -> cache.disable())
+                .addFilterBefore(new AdminListCheckFilter(socialLogin.admins()), AnonymousAuthenticationFilter.class);
         return http.build();
     }
 
@@ -86,7 +101,8 @@ public class SecurityConfig {
     @Order(2)
     SecurityFilterChain webSecurityFilterChain(HttpSecurity http, DemoLoginProperties demoLogin,
             SocialLoginProperties socialLogin, ObjectProvider<JdbcTemplate> jdbcTemplate,
-            ObjectProvider<UserAccountService> userAccountService) {
+            ObjectProvider<UserAccountService> userAccountService,
+            @Qualifier(SOCIAL_LOGIN_HTTP) ClientHttpRequestFactory socialLoginHttp) {
         http.authorizeHttpRequests(requests -> requests
                         .requestMatchers(PUBLIC_WEB_PATHS).permitAll()
                         .requestMatchers(HttpMethod.POST, "/dashboard/update-metrics").hasRole("ADMIN")
@@ -101,11 +117,12 @@ public class SecurityConfig {
                 // Our own /login page (provider buttons, and the demo form when on): not logged in → redirect there,
                 // even when no login method is configured (the page then says so).
                 .exceptionHandling(exceptions -> exceptions
-                        .authenticationEntryPoint(new LoginUrlAuthenticationEntryPoint(LOGIN_PAGE)));
+                        .authenticationEntryPoint(new LoginUrlAuthenticationEntryPoint(LOGIN_PAGE)))
+                .addFilterBefore(new AdminListCheckFilter(socialLogin.admins()), AnonymousAuthenticationFilter.class);
         if (demoLogin.enabled()) {
             http.formLogin(form -> form.loginPage(LOGIN_PAGE)
                     .defaultSuccessUrl("/dashboard", false)
-                    .failureUrl(LOGIN_PAGE + "?error"));
+                    .failureHandler(LOGIN_FAILED));
         }
         List<ClientRegistration> registrations = SocialClientRegistrations.of(socialLogin);
         if (!registrations.isEmpty()) {
@@ -115,13 +132,24 @@ public class SecurityConfig {
                     .clientRegistrationRepository(repository)
                     .authorizedClientService(
                             EncryptedTokens.authorizedClientService(jdbcTemplate.getObject(), repository, cipher))
+                    .tokenEndpoint(token -> token.accessTokenResponseClient(
+                            SocialClientRegistrations.tokenClient(socialLoginHttp)))
                     .userInfoEndpoint(userInfo -> userInfo.userService(new SocialOAuth2UserService(
-                            SocialClientRegistrations.userInfoClient(), userAccountService.getObject(),
+                            SocialClientRegistrations.userInfoClient(socialLoginHttp), userAccountService.getObject(),
                             socialLogin.admins())))
                     .defaultSuccessUrl("/dashboard", false)
-                    .failureUrl(LOGIN_PAGE + "?error"));
+                    .failureHandler(LOGIN_FAILED));
         }
         return http.build();
+    }
+
+    /**
+     * HTTP of the calls to Facebook / X during a login (code → token, then the account), with timeouts. A bean so
+     * that a test can answer for the providers.
+     */
+    @Bean(SOCIAL_LOGIN_HTTP)
+    ClientHttpRequestFactory socialLoginHttp(SocialLoginProperties socialLogin) {
+        return SocialClientRegistrations.requestFactory(socialLogin);
     }
 
     /**

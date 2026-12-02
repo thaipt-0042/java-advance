@@ -1,6 +1,7 @@
 package com.sunasterisk.socialanalytics.security;
 
 import com.sunasterisk.socialanalytics.entity.SocialPlatform;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -25,6 +26,9 @@ import org.springframework.util.StringUtils;
  * </ul>
  *
  * @param facebookGraphVersion version of the Facebook Graph API used in the endpoints (e.g. {@code v27.0})
+ * @param connectTimeout connecting to Facebook / X to exchange the code for a token and to read the account
+ * @param readTimeout waiting for their answer to those two calls: a provider that hangs ends the login with
+ *     {@code /login?error} instead of holding a request thread
  */
 @ConfigurationProperties("app.oauth2")
 public record SocialLoginProperties(
@@ -32,7 +36,9 @@ public record SocialLoginProperties(
         @DefaultValue Provider twitter,
         @DefaultValue("v27.0") String facebookGraphVersion,
         @Nullable String tokenEncryptionKey,
-        @Nullable String adminAccounts) {
+        @Nullable String adminAccounts,
+        @DefaultValue("3s") Duration connectTimeout,
+        @DefaultValue("5s") Duration readTimeout) {
 
     public SocialLoginProperties {
         facebook.check("facebook");

@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.sunasterisk.socialanalytics.support.TestcontainersConfiguration;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.Set;
@@ -28,6 +29,8 @@ import org.springframework.test.context.ActiveProfiles;
 @ActiveProfiles("test")
 class EncryptedTokensTests {
 
+    private static final Duration TIMEOUT = Duration.ofSeconds(5);
+
     private static final Instant ISSUED = Instant.now().truncatedTo(ChronoUnit.SECONDS);
 
     @Autowired
@@ -35,7 +38,7 @@ class EncryptedTokensTests {
 
     private final ClientRegistration twitter = SocialClientRegistrations.of(new SocialLoginProperties(
             new SocialLoginProperties.Provider(null, null), new SocialLoginProperties.Provider("x-id", "x-secret"),
-            "v27.0", TokenCipherTests.KEY, null)).getFirst();
+            "v27.0", TokenCipherTests.KEY, null, TIMEOUT, TIMEOUT)).getFirst();
     private final InMemoryClientRegistrationRepository registrations =
             new InMemoryClientRegistrationRepository(twitter);
 

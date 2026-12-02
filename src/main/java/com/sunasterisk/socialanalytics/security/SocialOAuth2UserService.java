@@ -50,10 +50,15 @@ class SocialOAuth2UserService implements OAuth2UserService<OAuth2UserRequest, OA
         }
         SocialProfile profile = new SocialProfile(platform, id, name == null ? id : name,
                 text(attributes.get("email")), avatar(platform, attributes));
-        UserRole role = admins.contains(new SocialLoginProperties.AdminAccount(platform, id))
-                ? UserRole.ADMIN : UserRole.USER;
-        User user = userAccountService.sync(profile, role);
+        User user = userAccountService.sync(profile, roleOf(admins, platform, id));
         return new SocialUser(user);
+    }
+
+    /** ADMIN for the accounts of {@code APP_ADMIN_ACCOUNTS}, USER for everyone else (Q1). */
+    static UserRole roleOf(Set<SocialLoginProperties.AdminAccount> admins, SocialPlatform platform,
+            String providerUserId) {
+        return admins.contains(new SocialLoginProperties.AdminAccount(platform, providerUserId))
+                ? UserRole.ADMIN : UserRole.USER;
     }
 
     private static @Nullable String avatar(SocialPlatform platform, Map<String, Object> attributes) {
