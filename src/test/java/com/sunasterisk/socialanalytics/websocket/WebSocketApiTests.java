@@ -10,6 +10,7 @@ import java.lang.reflect.Type;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.BlockingQueue;
@@ -22,7 +23,9 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.context.annotation.Import;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jms.core.JmsTemplate;
 import org.springframework.messaging.converter.JacksonJsonMessageConverter;
 import org.springframework.messaging.simp.stomp.StompFrameHandler;
@@ -30,6 +33,8 @@ import org.springframework.messaging.simp.stomp.StompHeaders;
 import org.springframework.messaging.simp.stomp.StompSession;
 import org.springframework.messaging.simp.stomp.StompSessionHandlerAdapter;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.socket.WebSocketHttpHeaders;
 import org.springframework.web.socket.client.standard.StandardWebSocketClient;
 import org.springframework.web.socket.messaging.WebSocketStompClient;
@@ -58,6 +63,15 @@ class WebSocketApiTests {
 
     @Autowired
     private JmsTemplate jmsTemplate;
+
+    @Autowired
+    private ApplicationEventPublisher events;
+
+    @Autowired
+    private PlatformTransactionManager transactionManager;
+
+    @Autowired
+    private JdbcTemplate jdbcTemplate;
 
     @Test
     void aLoggedInPageReceivesTheEventsOverWebSocket() throws Exception {
@@ -120,6 +134,42 @@ class WebSocketApiTests {
 
             Map<String, Object> job = received.poll(10, TimeUnit.SECONDS);
             assertThat(job).isNotNull().containsEntry("type", "JOB_FINISHED").containsEntry("runId", 4343);
+            session.disconnect();
+        }
+    }
+
+    @Test
+    void anEventIsPushedOnceItsTransactionCommitsAndNeverStored() throws Exception {
+        try (LoginSession user = LoginSession.login(port, LoginSession.USER, LoginSession.USER_PASSWORD)) {
+            StompSession session = connect(user, new WebSocketTransport(new StandardWebSocketClient()),
+                    csrfHeaders(user));
+            BlockingQueue<Map<String, Object>> received = new LinkedBlockingQueue<>();
+            session.subscribe("/topic/metrics", new Collector(received));
+            awaitFirstEvent(received);
+            TransactionTemplate transaction = new TransactionTemplate(transactionManager);
+
+            transaction.executeWithoutResult(status -> {
+                events.publishEvent(new DashboardEvent.JobFinished(Instant.now(), 4646, RunStatus.FAILED,
+                        Instant.now()));
+                status.setRollbackOnly();
+            });
+            transaction.executeWithoutResult(status -> {
+                events.publishEvent(new DashboardEvent.JobFinished(Instant.now(), 4545, RunStatus.SUCCEEDED,
+                        Instant.now()));
+                // Not in Spring Modulith's registry: nothing written with the change, nothing to update after it.
+                assertThat(jdbcTemplate.queryForObject("select count(*) from EVENT_PUBLICATION "
+                        + "where SERIALIZED_EVENT like '%4545%'", Long.class)).isZero();
+            });
+
+            long deadline = System.nanoTime() + Duration.ofSeconds(10).toNanos();
+            List<Object> runIds = new ArrayList<>();
+            while (!runIds.contains(4545) && System.nanoTime() < deadline) {
+                Map<String, Object> event = received.poll(100, TimeUnit.MILLISECONDS);
+                if (event != null) {
+                    runIds.add(event.get("runId"));
+                }
+            }
+            assertThat(runIds).contains(4545).doesNotContain(4646);
             session.disconnect();
         }
     }
