@@ -16,6 +16,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.aop.interceptor.AsyncUncaughtExceptionHandler;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
+import org.springframework.boot.task.ThreadPoolTaskSchedulerBuilder;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -23,10 +24,11 @@ import org.springframework.scheduling.annotation.AsyncConfigurer;
 import org.springframework.scheduling.annotation.EnableAsync;
 import org.springframework.scheduling.annotation.EnableScheduling;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
+import org.springframework.scheduling.concurrent.ThreadPoolTaskScheduler;
 
 /**
  * Background work ({@code docs/03-kien-truc.md}, section 4): the schedules, the lock that keeps two runs of a job
- * from overlapping (ShedLock on MySQL, so across instances too), and three executors:
+ * from overlapping (ShedLock on MySQL, so across instances too), the scheduler of the schedules, and three executors:
  *
  * <ul>
  *   <li>{@value AccountMetricsUpdater#EXECUTOR}: updates the accounts of a run in parallel.</li>
@@ -45,6 +47,17 @@ import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
 public class AsyncConfig implements AsyncConfigurer {
 
     private static final Logger log = LoggerFactory.getLogger(AsyncConfig.class);
+
+    /**
+     * Scheduler of the {@code @Scheduled} jobs, built like Spring Boot's ({@code spring.task.scheduling.*}, threads
+     * {@code scheduling-}). Declared because the WebSocket broker's {@code messageBrokerTaskScheduler} makes Boot skip
+     * its own; the jobs would then run on the broker's pool (one thread per CPU), whose threads also send the STOMP
+     * heartbeats. Not {@code @Primary}: the broker keeps its scheduler, and {@code @Scheduled} picks this one by name.
+     */
+    @Bean
+    ThreadPoolTaskScheduler taskScheduler(ThreadPoolTaskSchedulerBuilder builder) {
+        return builder.build();
+    }
 
     @Bean(AccountMetricsUpdater.EXECUTOR)
     ThreadPoolTaskExecutor metricsAccountExecutor(MetricsJobProperties properties, DataSource dataSource) {
