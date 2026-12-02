@@ -26,8 +26,8 @@ class TokenCipherTests {
         assertThat(new String(first, StandardCharsets.ISO_8859_1)).doesNotContain("secret");
         assertThat(cipher.decrypt(first)).isEqualTo(token);
         assertThat(cipher.decrypt(second)).isEqualTo(token);
-        // IV (12) + ciphertext (same length as the token) + tag (16)
-        assertThat(first).hasSize(12 + token.length + 16);
+        // IV (16 bytes) + ciphertext + tag (16 bytes)
+        assertThat(first).hasSize(16 + token.length + 16);
     }
 
     @Test
@@ -39,7 +39,16 @@ class TokenCipherTests {
         assertThatThrownBy(() -> TokenCipher.fromBase64Key(OTHER_KEY).decrypt(stored))
                 .isInstanceOf(TokenCipher.TokenDecryptionException.class);
         assertThatThrownBy(() -> cipher.decrypt(altered)).isInstanceOf(TokenCipher.TokenDecryptionException.class);
-        assertThatThrownBy(() -> cipher.decrypt(new byte[5])).isInstanceOf(TokenCipher.TokenDecryptionException.class);
+    }
+
+    @Test
+    void aTruncatedValueFails() {
+        byte[] stored = cipher.encrypt("token".getBytes(StandardCharsets.UTF_8));
+
+        for (int length : new int[] {0, 5, 16, 20, stored.length - 1}) {
+            assertThatThrownBy(() -> cipher.decrypt(Arrays.copyOf(stored, length))).as("%d bytes", length)
+                    .isInstanceOf(TokenCipher.TokenDecryptionException.class);
+        }
     }
 
     @Test
