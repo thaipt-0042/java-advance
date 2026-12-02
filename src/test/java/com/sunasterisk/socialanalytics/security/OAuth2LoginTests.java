@@ -25,14 +25,21 @@ import com.sunasterisk.socialanalytics.support.FixedClockConfiguration;
 import com.sunasterisk.socialanalytics.web.DashboardController;
 import com.sunasterisk.socialanalytics.web.LoginController;
 import java.net.URI;
+import java.net.URLDecoder;
+import java.nio.charset.StandardCharsets;
 import java.time.Instant;
+import java.util.Collections;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.mock.web.MockHttpSession;
+import org.springframework.security.web.WebAttributes;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
+import org.springframework.util.SerializationUtils;
 import org.springframework.web.util.UriComponents;
 import org.springframework.web.util.UriComponentsBuilder;
 
@@ -113,6 +120,24 @@ class OAuth2LoginTests {
                 .andExpect(redirectedUrl("/login?error"));
         mockMvc.perform(get("/login").param("error", ""))
                 .andExpect(content().string(containsString("Đăng nhập không thành công")));
+    }
+
+    @Test
+    void cancellingAtXLeavesNoClientSecretInTheSession() throws Exception {
+        MvcResult authorization = mockMvc.perform(get("/oauth2/authorization/twitter")).andReturn();
+        MockHttpSession session = (MockHttpSession) authorization.getRequest().getSession(false);
+        String state = UriComponentsBuilder.fromUriString(authorization.getResponse().getRedirectedUrl()).build()
+                .getQueryParams().getFirst("state");
+        state = URLDecoder.decode(state, StandardCharsets.UTF_8);
+
+        mockMvc.perform(get("/login/oauth2/code/twitter").session(session)
+                        .param("error", "access_denied").param("state", state))
+                .andExpect(redirectedUrl("/login?error"));
+
+        assertThat(Collections.list(session.getAttributeNames())).allSatisfy(name ->
+                assertThat(new String(SerializationUtils.serialize(session.getAttribute(name)),
+                        StandardCharsets.ISO_8859_1)).doesNotContain("x-secret"));
+        assertThat(session.getAttribute(WebAttributes.AUTHENTICATION_EXCEPTION)).isNull();
     }
 
     @Test

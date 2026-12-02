@@ -47,20 +47,25 @@ public final class LoginSession implements AutoCloseable {
     public static LoginSession login(int port, String username, String password)
             throws IOException, InterruptedException {
         LoginSession session = new LoginSession(port);
-        String page = session.send(session.request("/login").GET().build()).body();
-        Matcher csrf = CSRF_FIELD.matcher(page);
-        assertThat(csrf.find()).as("CSRF field of the login page").isTrue();
-        HttpResponse<String> login = session.send(session.request("/login")
-                .header("Content-Type", "application/x-www-form-urlencoded")
-                .POST(HttpRequest.BodyPublishers.ofString(form("username", username) + "&"
-                        + form("password", password) + "&" + form("_csrf", csrf.group(1))))
-                .build());
+        HttpResponse<String> login = session.submitLogin(username, password);
         assertThat(login.statusCode()).as("login redirect").isEqualTo(302);
         assertThat(login.headers().firstValue("Location")).as("login succeeded").hasValueSatisfying(location ->
                 assertThat(location).doesNotContain("error"));
         // The token changes at login; any request loads the new one into the cookie.
         session.send(session.request("/api/v1/posts?size=1").GET().build());
         return session;
+    }
+
+    /** Fills in and posts the demo login form, as a browser would; the response is the redirect after it. */
+    public HttpResponse<String> submitLogin(String username, String password) throws IOException, InterruptedException {
+        String page = send(request("/login").GET().build()).body();
+        Matcher csrf = CSRF_FIELD.matcher(page);
+        assertThat(csrf.find()).as("CSRF field of the login page").isTrue();
+        return send(request("/login")
+                .header("Content-Type", "application/x-www-form-urlencoded")
+                .POST(HttpRequest.BodyPublishers.ofString(form("username", username) + "&"
+                        + form("password", password) + "&" + form("_csrf", csrf.group(1))))
+                .build());
     }
 
     /** A request to {@code path} on this server, with the CSRF header (cookies are added by the client). */

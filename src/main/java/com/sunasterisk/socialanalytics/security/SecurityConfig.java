@@ -21,8 +21,10 @@ import org.springframework.security.oauth2.client.registration.ClientRegistratio
 import org.springframework.security.oauth2.client.registration.InMemoryClientRegistrationRepository;
 import org.springframework.security.provisioning.InMemoryUserDetailsManager;
 import org.springframework.security.web.AuthenticationEntryPoint;
+import org.springframework.security.web.DefaultRedirectStrategy;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.access.AccessDeniedHandler;
+import org.springframework.security.web.authentication.AuthenticationFailureHandler;
 import org.springframework.security.web.authentication.LoginUrlAuthenticationEntryPoint;
 import org.springframework.security.web.csrf.CookieCsrfTokenRepository;
 import org.springframework.web.servlet.HandlerExceptionResolver;
@@ -53,6 +55,14 @@ import org.springframework.web.servlet.HandlerExceptionResolver;
 public class SecurityConfig {
 
     static final String LOGIN_PAGE = "/login";
+
+    /**
+     * A failed login goes back to {@code /login?error}, whose page only reads that parameter. Unlike
+     * {@code failureUrl(...)}, nothing is kept in the session: the exception holds the login attempt (the password
+     * typed, or the client registration with its secret), and the session is stored in MySQL.
+     */
+    private static final AuthenticationFailureHandler LOGIN_FAILED = (request, response, exception) ->
+            new DefaultRedirectStrategy().sendRedirect(request, response, LOGIN_PAGE + "?error");
 
     static final String[] PUBLIC_WEB_PATHS = {
         "/login", "/oauth2/authorization/*", "/login/oauth2/code/*", "/error", "/css/**", "/js/**", "/favicon.ico",
@@ -100,7 +110,7 @@ public class SecurityConfig {
         if (demoLogin.enabled()) {
             http.formLogin(form -> form.loginPage(LOGIN_PAGE)
                     .defaultSuccessUrl("/dashboard", false)
-                    .failureUrl(LOGIN_PAGE + "?error"));
+                    .failureHandler(LOGIN_FAILED));
         }
         List<ClientRegistration> registrations = SocialClientRegistrations.of(socialLogin);
         if (!registrations.isEmpty()) {
@@ -114,7 +124,7 @@ public class SecurityConfig {
                             SocialClientRegistrations.userInfoClient(), userAccountService.getObject(),
                             socialLogin.admins())))
                     .defaultSuccessUrl("/dashboard", false)
-                    .failureUrl(LOGIN_PAGE + "?error"));
+                    .failureHandler(LOGIN_FAILED));
         }
         return http.build();
     }
