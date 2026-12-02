@@ -41,7 +41,7 @@ import org.springframework.test.web.servlet.MockMvc;
  * Web layer of the import: multipart binding, file name handling and the error format, with
  * {@link PostImportService} mocked. The full stack on MySQL is covered by {@link ImportApiTests}.
  */
-@WebMvcTest(ImportController.class)
+@WebMvcTest(controllers = ImportController.class, properties = "app.oauth2.admin-accounts=FACEBOOK:1001")
 @Import({SecurityConfig.class, AdminRequests.class})
 class ImportControllerTests {
 
