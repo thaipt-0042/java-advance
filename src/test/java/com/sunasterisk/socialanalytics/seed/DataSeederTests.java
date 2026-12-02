@@ -42,7 +42,7 @@ class DataSeederTests {
 
     @Test
     void seedsEmptyDatabaseOnceWithAWeekOfMetricsPerPost() throws InterruptedException {
-        StatsQueue.awaitDrained(jmsTemplate);
+        StatsQueue.awaitDrained(jmsTemplate, jdbcTemplate);
         // The database is shared with other test classes: start from empty tables instead of relying on run order.
         jdbcTemplate.update("delete from social_metrics");
         jdbcTemplate.update("delete from posts");

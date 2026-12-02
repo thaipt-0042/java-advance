@@ -1,6 +1,7 @@
 package com.sunasterisk.socialanalytics.config;
 
 import com.sunasterisk.socialanalytics.config.properties.MetricsJobProperties;
+import com.sunasterisk.socialanalytics.messaging.StatsRefreshPublisher;
 import com.sunasterisk.socialanalytics.service.metrics.AccountMetricsUpdater;
 import com.sunasterisk.socialanalytics.service.metrics.JobLauncher;
 import com.zaxxer.hikari.HikariDataSource;
@@ -13,6 +14,7 @@ import net.javacrumbs.shedlock.spring.annotation.EnableSchedulerLock;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.aop.interceptor.AsyncUncaughtExceptionHandler;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -23,14 +25,16 @@ import org.springframework.scheduling.annotation.EnableScheduling;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
 
 /**
- * Background work of the metrics job ({@code docs/03-kien-truc.md}, section 4): the hourly schedule, the lock that
- * keeps two runs from overlapping (ShedLock on MySQL, so across instances too), and two executors:
+ * Background work ({@code docs/03-kien-truc.md}, section 4): the schedules, the lock that keeps two runs of a job
+ * from overlapping (ShedLock on MySQL, so across instances too), and three executors:
  *
  * <ul>
  *   <li>{@value AccountMetricsUpdater#EXECUTOR}: updates the accounts of a run in parallel.</li>
  *   <li>{@value JobLauncher#EXECUTOR} (one thread): runs a manual run in the background, so the HTTP request returns
  *       202 at once. It is a separate pool because the thread waiting for the accounts must not take a place in
  *       the pool of the tasks it waits for.</li>
+ *   <li>{@value StatsRefreshPublisher#EXECUTOR} (one thread, small queue): sends the statistics refresh messages
+ *       after commit, off the request thread.</li>
  * </ul>
  */
 @Configuration
@@ -72,6 +76,25 @@ public class AsyncConfig implements AsyncConfigurer {
         return executor;
     }
 
+    /**
+     * One thread: a broker that hangs holds up one send (and one database connection, for Spring Modulith's writes
+     * around it) at a time, not one per request. A full queue turns the send away: the event stays stored and the
+     * resubmit job sends it, so the queue only has to absorb bursts, not outages.
+     */
+    @Bean(StatsRefreshPublisher.EXECUTOR)
+    ThreadPoolTaskExecutor statsRefreshSendExecutor(
+            @Value("${app.stats-refresh.send-queue-capacity}") int queueCapacity) {
+        ThreadPoolTaskExecutor executor = new ThreadPoolTaskExecutor();
+        executor.setCorePoolSize(1);
+        executor.setMaxPoolSize(1);
+        executor.setQueueCapacity(queueCapacity);
+        executor.setThreadNamePrefix("stats-refresh-send-");
+        // Send what is queued on shutdown, within a bound: what is left stays stored and is sent after a restart.
+        executor.setWaitForTasksToCompleteOnShutdown(true);
+        executor.setAwaitTerminationSeconds(10);
+        return executor;
+    }
+
     /** Lock table {@code shedlock}; times from the database clock, the same for every instance. */
     @Bean
     LockProvider lockProvider(DataSource dataSource) {
@@ -91,8 +114,8 @@ public class AsyncConfig implements AsyncConfigurer {
     }
 
     /**
-     * Exceptions escaping a {@code void} {@code @Async} method (the manual run) have no caller to reach: log them
-     * with the method, rather than lose them.
+     * Exceptions escaping a {@code void} {@code @Async} method (the manual run, a failed send) have no caller to
+     * reach: log them with the method, rather than lose them.
      */
     @Override
     public AsyncUncaughtExceptionHandler getAsyncUncaughtExceptionHandler() {
