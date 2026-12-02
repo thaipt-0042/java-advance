@@ -28,7 +28,9 @@
     const response = await fetch(`/api/v1/chart-data?from=${isoDate(from)}&to=${isoDate(to)}`,
         { credentials: 'same-origin', headers: { Accept: 'application/json' } });
     if (response.status === 401) {
-      window.location.assign('/login');
+      // The session ended while the page stayed open: reload the dashboard, which goes through the login and comes
+      // back here.
+      window.location.reload();
       return;
     }
     if (!response.ok) {
@@ -72,6 +74,12 @@
 
   async function refreshRunStatus() {
     const response = await fetch('/dashboard/run-status', { credentials: 'same-origin' });
+    if (response.redirected) {
+      // The session ended: fetch followed the redirect to the login page. Reload the dashboard instead of showing
+      // that page in the run status block; the login then comes back to the dashboard, not to this fragment.
+      window.location.reload();
+      return;
+    }
     if (response.ok) {
       document.getElementById('run-status').outerHTML = await response.text();
     }
