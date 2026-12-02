@@ -8,8 +8,6 @@ import static org.mockito.Mockito.when;
 import com.sunasterisk.socialanalytics.dto.ChartDataFilter;
 import com.sunasterisk.socialanalytics.dto.ChartDataResponse;
 import com.sunasterisk.socialanalytics.dto.ChartDataResponse.Series;
-import com.sunasterisk.socialanalytics.entity.MetricUpdateRun;
-import com.sunasterisk.socialanalytics.entity.RunTrigger;
 import com.sunasterisk.socialanalytics.entity.SocialPlatform;
 import com.sunasterisk.socialanalytics.repository.DailyStatsRepository;
 import com.sunasterisk.socialanalytics.repository.DailyStatsRepository.DailyStats;
@@ -38,7 +36,7 @@ class ChartDataServiceTests {
     void noData() {
         when(repository.find(any(), any(), any())).thenReturn(List.of());
         when(repository.findLastBefore(any(), any())).thenReturn(Optional.empty());
-        when(runs.findFirstByStatusInOrderByFinishedAtDescIdDesc(any())).thenReturn(Optional.empty());
+        when(runs.findLastUpdate()).thenReturn(Optional.empty());
     }
 
     @Test
@@ -93,9 +91,7 @@ class ChartDataServiceTests {
 
     @Test
     void lastUpdatedAtIsTheEndOfTheLastRunThatUpdatedTheMetrics() {
-        MetricUpdateRun run = new MetricUpdateRun(RunTrigger.SCHEDULED, Instant.parse("2026-11-20T02:00:00Z"));
-        run.finish(Instant.parse("2026-11-20T02:00:05Z"), 1, 0, 1, null);
-        when(runs.findFirstByStatusInOrderByFinishedAtDescIdDesc(any())).thenReturn(Optional.of(run));
+        when(runs.findLastUpdate()).thenReturn(Optional.of(Instant.parse("2026-11-20T02:00:05Z")));
 
         assertThat(service.chartData(new ChartDataFilter(null, null, null)).lastUpdatedAt())
                 .isEqualTo(Instant.parse("2026-11-20T02:00:05Z"));

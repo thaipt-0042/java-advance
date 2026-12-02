@@ -3,8 +3,6 @@ package com.sunasterisk.socialanalytics.service;
 import com.sunasterisk.socialanalytics.dto.ChartDataFilter;
 import com.sunasterisk.socialanalytics.dto.ChartDataResponse;
 import com.sunasterisk.socialanalytics.dto.ChartDataResponse.Series;
-import com.sunasterisk.socialanalytics.entity.MetricUpdateRun;
-import com.sunasterisk.socialanalytics.entity.RunStatus;
 import com.sunasterisk.socialanalytics.entity.SocialPlatform;
 import com.sunasterisk.socialanalytics.repository.DailyStatsRepository;
 import com.sunasterisk.socialanalytics.repository.DailyStatsRepository.DailyStats;
@@ -88,9 +86,6 @@ public class ChartDataService {
     }
 
     private @Nullable Instant lastUpdatedAt() {
-        return runRepository.findFirstByStatusInOrderByFinishedAtDescIdDesc(
-                        List.of(RunStatus.SUCCEEDED, RunStatus.PARTIAL))
-                .map(MetricUpdateRun::getFinishedAt)
-                .orElse(null);
+        return runRepository.findLastUpdate().orElse(null);
     }
 }

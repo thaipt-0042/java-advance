@@ -16,6 +16,7 @@ import com.sunasterisk.socialanalytics.service.UserAccountService;
 import com.sunasterisk.socialanalytics.service.UserAccountService.SocialProfile;
 import java.io.ByteArrayOutputStream;
 import java.io.ObjectOutputStream;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
@@ -31,11 +32,13 @@ import org.springframework.security.oauth2.core.user.OAuth2User;
 
 class SocialOAuth2UserServiceTests {
 
+    private static final Duration TIMEOUT = Duration.ofSeconds(5);
+
     private static final Instant NOW = Instant.parse("2026-03-01T03:00:00Z");
     private static final SocialLoginProperties PROPERTIES = new SocialLoginProperties(
             new SocialLoginProperties.Provider("fb-id", "fb-secret"),
             new SocialLoginProperties.Provider("x-id", "x-secret"), "v27.0", TokenCipherTests.KEY,
-            "TWITTER:44196397");
+            "TWITTER:44196397", TIMEOUT, TIMEOUT);
 
     @SuppressWarnings("unchecked")
     private final OAuth2UserService<OAuth2UserRequest, OAuth2User> delegate = mock(OAuth2UserService.class);

@@ -41,7 +41,9 @@ class ImportApiTests extends ApiTestBase {
     @Test
     void theUploaderOfAFacebookOrXLoginIsStored() throws Exception {
         String t = token();
-        User saved = userRepository.save(adminUser(t));
+        // The admin of app.oauth2.admin-accounts in application-test.properties.
+        User saved = userRepository.findByProviderAndProviderUserId(SocialPlatform.FACEBOOK, "test-admin")
+                .orElseGet(() -> userRepository.save(adminUser()));
         SocialUser admin = new SocialUser(saved);
 
         String body = mockMvc.perform(multipart("/api/v1/import-posts")
@@ -56,8 +58,8 @@ class ImportApiTests extends ApiTestBase {
                 batchId)).isEqualTo(saved.getId());
     }
 
-    private static User adminUser(String token) {
-        User user = new User(SocialPlatform.FACEBOOK, "fb-" + token, "Admin " + token);
+    private static User adminUser() {
+        User user = new User(SocialPlatform.FACEBOOK, "test-admin", "Test admin");
         user.setRole(UserRole.ADMIN);
         return user;
     }

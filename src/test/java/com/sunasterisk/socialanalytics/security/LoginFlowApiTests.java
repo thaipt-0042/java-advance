@@ -1,6 +1,7 @@
 package com.sunasterisk.socialanalytics.security;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 
 import com.jayway.jsonpath.JsonPath;
 import com.sunasterisk.socialanalytics.support.LoginSession;
@@ -11,6 +12,8 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.util.Base64;
+import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -20,6 +23,9 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.web.WebAttributes;
+import org.springframework.session.Session;
+import org.springframework.session.SessionRepository;
 import org.springframework.test.context.ActiveProfiles;
 
 /**
@@ -37,6 +43,9 @@ class LoginFlowApiTests {
 
     @Autowired
     private JdbcTemplate jdbcTemplate;
+
+    @Autowired
+    private SessionRepository<?> sessions;
 
     @Test
     void adminLogsInWritesWithTheCookieTokenAndLogsOut() throws Exception {
@@ -105,6 +114,48 @@ class LoginFlowApiTests {
             assertThat(jdbcTemplate.queryForObject("select count(*) from SPRING_SESSION where session_id = ?",
                     Long.class, session)).isZero();
         }
+    }
+
+    @Test
+    void aFailedLoginLeavesNoPasswordInTheSessionTable() throws Exception {
+        String wrongPassword = "wrong-" + UUID.randomUUID();
+        try (LoginSession session = LoginSession.anonymous(port)) {
+            HttpResponse<String> failed = session.submitLogin(LoginSession.ADMIN, wrongPassword);
+            assertThat(failed.statusCode()).isEqualTo(302);
+            assertThat(failed.headers().firstValue("Location")).hasValueSatisfying(location ->
+                    assertThat(location).endsWith("/login?error"));
+            assertThat(session.send(session.request("/login?error").GET().build()).body())
+                    .contains("Đăng nhập không thành công");
+        }
+
+        List<Map<String, Object>> attributes = jdbcTemplate.queryForList(
+                "select ATTRIBUTE_NAME, ATTRIBUTE_BYTES from SPRING_SESSION_ATTRIBUTES");
+        assertThat(attributes).extracting(row -> new String((byte[]) row.get("ATTRIBUTE_BYTES"),
+                StandardCharsets.ISO_8859_1)).noneMatch(bytes -> bytes.contains(wrongPassword));
+        assertThat(attributes).extracting(row -> row.get("ATTRIBUTE_NAME"))
+                .doesNotContain(WebAttributes.AUTHENTICATION_EXCEPTION);
+    }
+
+    @Test
+    void twoRequestsOfOneSessionCanBothAddTheSameAttribute() {
+        addTheSameAttributeFromTwoCopies(sessions);
+    }
+
+    /** Two quick posts of the dashboard form: each adds the flash message to the copy of the session it loaded. */
+    private static <S extends Session> void addTheSameAttributeFromTwoCopies(SessionRepository<S> repository) {
+        String flashMaps = "org.springframework.web.servlet.support.SessionFlashMapManager.FLASH_MAPS";
+        S created = repository.createSession();
+        repository.save(created);
+        S first = repository.findById(created.getId());
+        S second = repository.findById(created.getId());
+        first.setAttribute(flashMaps, "started");
+        second.setAttribute(flashMaps, "already running");
+
+        repository.save(first);
+        assertThatCode(() -> repository.save(second)).doesNotThrowAnyException();
+
+        assertThat(repository.findById(created.getId()).<String>getAttribute(flashMaps)).isEqualTo("already running");
+        repository.deleteById(created.getId());
     }
 
     @Test
