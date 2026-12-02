@@ -1,6 +1,5 @@
 package com.sunasterisk.socialanalytics.config;
 
-import com.sunasterisk.socialanalytics.websocket.DashboardEventPublisher;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.messaging.simp.config.MessageBrokerRegistry;
 import org.springframework.web.socket.config.annotation.EnableWebSocketMessageBroker;
@@ -28,7 +27,4 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
         registry.enableSimpleBroker("/topic");
         registry.setApplicationDestinationPrefixes("/app");
     }
-
-    /** The only destination clients subscribe to; see {@link DashboardEventPublisher}. */
-    public static final String METRICS_TOPIC = "/topic/metrics";
 }
