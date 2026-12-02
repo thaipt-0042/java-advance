@@ -93,6 +93,9 @@
       reconnectDelay: 5000,
       heartbeatIncoming: 20000,
       heartbeatOutgoing: 20000,
+      // Nothing from the server for twice heartbeatIncoming (the server sends heartbeats, WebSocketConfig): drop
+      // the dead connection at once and reconnect, instead of saying "live" while nothing arrives.
+      discardWebsocketOnCommFailure: true,
     });
     client.onConnect = () => {
       setLive('connected', 'Đang cập nhật trực tiếp');
