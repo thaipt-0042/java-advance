@@ -100,21 +100,48 @@ class WebSocketApiTests {
         }
     }
 
+    @Test
+    void aSecondSubscriptionToTheSameDestinationIsDropped() throws Exception {
+        try (LoginSession user = LoginSession.login(port, LoginSession.USER, LoginSession.USER_PASSWORD)) {
+            StompSession session = connect(user, new WebSocketTransport(new StandardWebSocketClient()),
+                    csrfHeaders(user));
+            BlockingQueue<Map<String, Object>> received = new LinkedBlockingQueue<>();
+            session.subscribe("/topic/metrics", new Collector(received));
+            session.subscribe("/topic/metrics", new Collector(received));
+            awaitFirstEvent(received);
+            // Let the events published while waiting arrive, then count the copies of one more.
+            Thread.sleep(500);
+            received.clear();
+
+            publisher.publish(new DashboardEvent.JobFinished(Instant.now(), 4242, RunStatus.SUCCEEDED, Instant.now()));
+            Thread.sleep(2000);
+
+            assertThat(received).filteredOn(event -> Integer.valueOf(4242).equals(event.get("runId"))).hasSize(1);
+            assertThat(session.isConnected()).isTrue();
+            session.disconnect();
+        }
+    }
+
+    /** The subscription is registered asynchronously: publish until the first event arrives. */
+    private Map<String, Object> awaitFirstEvent(BlockingQueue<Map<String, Object>> received) throws Exception {
+        Map<String, Object> event = null;
+        long deadline = System.nanoTime() + Duration.ofSeconds(15).toNanos();
+        while (event == null && System.nanoTime() < deadline) {
+            publisher.publish(new DashboardEvent.StatsUpdated(Instant.now(), LocalDate.of(2026, 11, 1),
+                    LocalDate.of(2026, 11, 20)));
+            event = received.poll(300, TimeUnit.MILLISECONDS);
+        }
+        assertThat(event).as("STATS_UPDATED received").isNotNull();
+        return event;
+    }
+
     private void receivesEvents(Transport transport) throws Exception {
         try (LoginSession user = LoginSession.login(port, LoginSession.USER, LoginSession.USER_PASSWORD)) {
             StompSession session = connect(user, transport, csrfHeaders(user));
             BlockingQueue<Map<String, Object>> received = new LinkedBlockingQueue<>();
             session.subscribe("/topic/metrics", new Collector(received));
 
-            // The subscription is registered asynchronously: publish until the first event arrives.
-            Map<String, Object> event = null;
-            long deadline = System.nanoTime() + Duration.ofSeconds(15).toNanos();
-            while (event == null && System.nanoTime() < deadline) {
-                publisher.publish(new DashboardEvent.StatsUpdated(Instant.now(), LocalDate.of(2026, 11, 1),
-                        LocalDate.of(2026, 11, 20)));
-                event = received.poll(300, TimeUnit.MILLISECONDS);
-            }
-            assertThat(event).as("STATS_UPDATED received").isNotNull()
+            assertThat(awaitFirstEvent(received))
                     .containsEntry("type", "STATS_UPDATED")
                     .containsEntry("fromDate", "2026-11-01")
                     .containsEntry("toDate", "2026-11-20");
