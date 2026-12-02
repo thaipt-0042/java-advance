@@ -4,10 +4,20 @@ import com.sunasterisk.socialanalytics.entity.SocialPlatform;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import org.springframework.http.client.ClientHttpRequestFactory;
+import org.springframework.http.client.SimpleClientHttpRequestFactory;
+import org.springframework.http.converter.FormHttpMessageConverter;
+import org.springframework.security.oauth2.client.endpoint.OAuth2AccessTokenResponseClient;
+import org.springframework.security.oauth2.client.endpoint.OAuth2AuthorizationCodeGrantRequest;
+import org.springframework.security.oauth2.client.endpoint.RestClientAuthorizationCodeTokenResponseClient;
+import org.springframework.security.oauth2.client.http.OAuth2ErrorResponseErrorHandler;
 import org.springframework.security.oauth2.client.registration.ClientRegistration;
 import org.springframework.security.oauth2.client.userinfo.DefaultOAuth2UserService;
 import org.springframework.security.oauth2.core.AuthorizationGrantType;
 import org.springframework.security.oauth2.core.ClientAuthenticationMethod;
+import org.springframework.security.oauth2.core.http.converter.OAuth2AccessTokenResponseHttpMessageConverter;
+import org.springframework.web.client.RestClient;
+import org.springframework.web.client.RestTemplate;
 
 /**
  * The Facebook and X client registrations, built from {@link SocialLoginProperties} (only the providers whose id and
@@ -45,9 +55,40 @@ final class SocialClientRegistrations {
         return SocialPlatform.valueOf(registration.getRegistrationId().toUpperCase(Locale.ROOT));
     }
 
-    /** Spring Security's user info client, with X's {@code data} wrapper removed. */
-    static DefaultOAuth2UserService userInfoClient() {
+    /** HTTP of the two calls to the providers, with {@code connectTimeout} and {@code readTimeout}. */
+    static ClientHttpRequestFactory requestFactory(SocialLoginProperties properties) {
+        SimpleClientHttpRequestFactory requestFactory = new SimpleClientHttpRequestFactory();
+        requestFactory.setConnectTimeout(properties.connectTimeout());
+        requestFactory.setReadTimeout(properties.readTimeout());
+        return requestFactory;
+    }
+
+    /**
+     * Spring Security's client that exchanges the code for a token, on {@code requestFactory}. The message converters
+     * and the error handler are those of its default {@code RestClient}.
+     */
+    static OAuth2AccessTokenResponseClient<OAuth2AuthorizationCodeGrantRequest> tokenClient(
+            ClientHttpRequestFactory requestFactory) {
+        RestClientAuthorizationCodeTokenResponseClient client = new RestClientAuthorizationCodeTokenResponseClient();
+        client.setRestClient(RestClient.builder()
+                .requestFactory(requestFactory)
+                .configureMessageConverters(converters -> converters
+                        .addCustomConverter(new FormHttpMessageConverter())
+                        .addCustomConverter(new OAuth2AccessTokenResponseHttpMessageConverter()))
+                .defaultStatusHandler(new OAuth2ErrorResponseErrorHandler())
+                .build());
+        return client;
+    }
+
+    /**
+     * Spring Security's user info client on {@code requestFactory} (error handler as in its default
+     * {@code RestTemplate}), with X's {@code data} wrapper removed.
+     */
+    static DefaultOAuth2UserService userInfoClient(ClientHttpRequestFactory requestFactory) {
+        RestTemplate restTemplate = new RestTemplate(requestFactory);
+        restTemplate.setErrorHandler(new OAuth2ErrorResponseErrorHandler());
         DefaultOAuth2UserService service = new DefaultOAuth2UserService();
+        service.setRestOperations(restTemplate);
         service.setAttributesConverter(request -> attributes ->
                 platformOf(request.getClientRegistration()) == SocialPlatform.TWITTER
                         && attributes.get("data") instanceof Map<?, ?> data ? stringKeys(data) : attributes);

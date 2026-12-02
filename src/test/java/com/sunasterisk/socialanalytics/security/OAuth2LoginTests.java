@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.allOf;
 import static org.hamcrest.Matchers.containsString;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
@@ -28,15 +29,22 @@ import com.sunasterisk.socialanalytics.web.DashboardController;
 import com.sunasterisk.socialanalytics.web.LoginController;
 import java.math.BigDecimal;
 import java.net.URI;
+import java.net.URLDecoder;
+import java.nio.charset.StandardCharsets;
 import java.time.Instant;
+import java.util.Collections;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.mock.web.MockHttpSession;
+import org.springframework.security.web.WebAttributes;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
+import org.springframework.util.SerializationUtils;
 import org.springframework.web.util.UriComponents;
 import org.springframework.web.util.UriComponentsBuilder;
 
@@ -50,10 +58,13 @@ import org.springframework.web.util.UriComponentsBuilder;
     "app.oauth2.twitter.client-id=x-id",
     "app.oauth2.twitter.client-secret=x-secret",
     "app.oauth2.token-encryption-key=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+    "app.oauth2.admin-accounts=TWITTER:44196397",
     "app.demo-login.enabled=false",
 })
 @Import({SecurityConfig.class, FixedClockConfiguration.class})
 class OAuth2LoginTests {
+
+    private static final String ADMIN_ID = "44196397";
 
     @Autowired
     private MockMvc mockMvc;
@@ -132,10 +143,28 @@ class OAuth2LoginTests {
     }
 
     @Test
+    void cancellingAtXLeavesNoClientSecretInTheSession() throws Exception {
+        MvcResult authorization = mockMvc.perform(get("/oauth2/authorization/twitter")).andReturn();
+        MockHttpSession session = (MockHttpSession) authorization.getRequest().getSession(false);
+        String state = UriComponentsBuilder.fromUriString(authorization.getResponse().getRedirectedUrl()).build()
+                .getQueryParams().getFirst("state");
+        state = URLDecoder.decode(state, StandardCharsets.UTF_8);
+
+        mockMvc.perform(get("/login/oauth2/code/twitter").session(session)
+                        .param("error", "access_denied").param("state", state))
+                .andExpect(redirectedUrl("/login?error"));
+
+        assertThat(Collections.list(session.getAttributeNames())).allSatisfy(name ->
+                assertThat(new String(SerializationUtils.serialize(session.getAttribute(name)),
+                        StandardCharsets.ISO_8859_1)).doesNotContain("x-secret"));
+        assertThat(session.getAttribute(WebAttributes.AUTHENTICATION_EXCEPTION)).isNull();
+    }
+
+    @Test
     void anAdminLoggedInWithXSeesItsNameAndRunsTheJobAsItself() throws Exception {
         when(metricUpdateService.latest()).thenReturn(LatestRunResponse.of(null, null));
         when(metricUpdateService.startManual(any())).thenReturn(3L);
-        SocialUser admin = socialUser(UserRole.ADMIN);
+        SocialUser admin = socialUser(ADMIN_ID, UserRole.ADMIN);
 
         mockMvc.perform(get("/dashboard").with(oauth2Login().oauth2User(admin)))
                 .andExpect(status().isOk())
@@ -148,13 +177,35 @@ class OAuth2LoginTests {
 
     @Test
     void aUserLoggedInWithFacebookCannotRunTheJob() throws Exception {
-        mockMvc.perform(post("/dashboard/update-metrics").with(oauth2Login().oauth2User(socialUser(UserRole.USER)))
-                        .with(csrf()))
+        mockMvc.perform(post("/dashboard/update-metrics").with(oauth2Login().oauth2User(socialUser("2001",
+                        UserRole.USER))).with(csrf()))
                 .andExpect(status().isForbidden());
     }
 
-    private static SocialUser socialUser(UserRole role) {
-        User user = new User(SocialPlatform.TWITTER, "44196397", "Sun* Việt Nam");
+    @Test
+    void anAdminRemovedFromTheListIsLoggedOutAtItsNextRequest() throws Exception {
+        // Logged in as ADMIN before APP_ADMIN_ACCOUNTS lost it; the session (in MySQL) outlived the restart.
+        SocialUser formerAdmin = socialUser("2002", UserRole.ADMIN);
+
+        MockHttpSession session = new MockHttpSession();
+        mockMvc.perform(get("/dashboard").session(session).with(oauth2Login().oauth2User(formerAdmin)))
+                .andExpect(redirectedUrl("/login"));
+        assertThat(session.isInvalid()).isTrue();
+        mockMvc.perform(post("/dashboard/update-metrics").with(oauth2Login().oauth2User(formerAdmin)).with(csrf()))
+                .andExpect(redirectedUrl("/login"));
+        mockMvc.perform(get("/api/v1/posts").with(oauth2Login().oauth2User(formerAdmin)))
+                .andExpect(status().isUnauthorized());
+        verify(metricUpdateService, never()).startManual(any());
+    }
+
+    @Test
+    void aUserAddedToTheListLogsInAgainToGetAdmin() throws Exception {
+        mockMvc.perform(get("/dashboard").with(oauth2Login().oauth2User(socialUser(ADMIN_ID, UserRole.USER))))
+                .andExpect(redirectedUrl("/login"));
+    }
+
+    private static SocialUser socialUser(String providerUserId, UserRole role) {
+        User user = new User(SocialPlatform.TWITTER, providerUserId, "Sun* Việt Nam");
         user.setRole(role);
         return new SocialUser(persisted(user, 5L, Instant.EPOCH, Instant.EPOCH));
     }

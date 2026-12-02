@@ -1,6 +1,6 @@
 package com.sunasterisk.socialanalytics.security;
 
-import com.sunasterisk.socialanalytics.config.WebSocketConfig;
+import com.sunasterisk.socialanalytics.websocket.DashboardEventPublisher;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.messaging.Message;
@@ -18,8 +18,8 @@ import org.springframework.security.messaging.access.intercept.MessageMatcherDel
  *       (the {@code _csrf} meta tag of the dashboard), checked against the token of the handshake's session.
  *       The HTTP-level CSRF check is off for {@code /ws/**} because SockJS can't add a header to its XHR posts;
  *       this frame check is what protects the connection.</li>
- *   <li>Only logged-in users may connect and subscribe, and only to {@value WebSocketConfig#METRICS_TOPIC}. Clients
- *       send nothing else: any other message is denied.</li>
+ *   <li>Only logged-in users may connect and subscribe, and only to
+ *       {@value DashboardEventPublisher#METRICS_TOPIC}. Clients send nothing else: any other message is denied.</li>
  * </ul>
  */
 @Configuration
@@ -32,7 +32,7 @@ public class WebSocketSecurityConfig {
         return messages
                 .simpTypeMatchers(SimpMessageType.CONNECT, SimpMessageType.HEARTBEAT, SimpMessageType.UNSUBSCRIBE,
                         SimpMessageType.DISCONNECT).authenticated()
-                .simpSubscribeDestMatchers(WebSocketConfig.METRICS_TOPIC).authenticated()
+                .simpSubscribeDestMatchers(DashboardEventPublisher.METRICS_TOPIC).authenticated()
                 .anyMessage().denyAll()
                 .build();
     }

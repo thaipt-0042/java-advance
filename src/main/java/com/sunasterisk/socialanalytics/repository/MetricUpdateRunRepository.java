@@ -4,6 +4,7 @@ import com.sunasterisk.socialanalytics.entity.MetricUpdateRun;
 import com.sunasterisk.socialanalytics.entity.RunStatus;
 import java.time.Instant;
 import java.util.Collection;
+import java.util.List;
 import java.util.Optional;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Modifying;
@@ -15,8 +16,17 @@ public interface MetricUpdateRunRepository extends JpaRepository<MetricUpdateRun
     /** The most recent run, whatever its status. */
     Optional<MetricUpdateRun> findFirstByOrderByStartedAtDescIdDesc();
 
-    /** The most recent run in one of these states, by end time ("last updated": SUCCEEDED or PARTIAL). */
+    /** The most recent run in one of these states, by end time. */
     Optional<MetricUpdateRun> findFirstByStatusInOrderByFinishedAtDescIdDesc(Collection<RunStatus> statuses);
+
+    /**
+     * "Cập nhật lần cuối": the end of the most recent run that updated the metrics, SUCCEEDED or PARTIAL. The one
+     * definition, for {@code /api/v1/jobs/update-metrics/latest} and {@code /api/v1/chart-data} alike.
+     */
+    default Optional<Instant> findLastUpdate() {
+        return findFirstByStatusInOrderByFinishedAtDescIdDesc(List.of(RunStatus.SUCCEEDED, RunStatus.PARTIAL))
+                .map(MetricUpdateRun::getFinishedAt);
+    }
 
     /**
      * Marks the runs left {@code RUNNING} as {@code FAILED}: their instance died mid-run. Only called while holding

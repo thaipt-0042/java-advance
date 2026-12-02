@@ -278,8 +278,7 @@ class MetricUpdateServiceTests {
         MetricUpdateRun succeeded = run(7L, RunTrigger.SCHEDULED);
         succeeded.finish(Instant.parse("2026-11-20T02:00:05Z"), 1, 0, 1, null);
         when(runRepository.findFirstByOrderByStartedAtDescIdDesc()).thenReturn(Optional.of(failed));
-        when(runRepository.findFirstByStatusInOrderByFinishedAtDescIdDesc(
-                List.of(RunStatus.SUCCEEDED, RunStatus.PARTIAL))).thenReturn(Optional.of(succeeded));
+        when(runRepository.findLastUpdate()).thenReturn(Optional.of(succeeded.getFinishedAt()));
 
         assertThat(service.latest()).satisfies(latest -> {
             assertThat(latest.runId()).isEqualTo(8L);
@@ -291,7 +290,7 @@ class MetricUpdateServiceTests {
     @Test
     void latestBeforeAnyRun() {
         when(runRepository.findFirstByOrderByStartedAtDescIdDesc()).thenReturn(Optional.empty());
-        when(runRepository.findFirstByStatusInOrderByFinishedAtDescIdDesc(any())).thenReturn(Optional.empty());
+        when(runRepository.findLastUpdate()).thenReturn(Optional.empty());
 
         assertThat(service.latest()).hasAllNullFieldsOrProperties();
     }

@@ -3,7 +3,6 @@ package com.sunasterisk.socialanalytics.service.metrics;
 import com.sunasterisk.socialanalytics.config.properties.MetricsJobProperties;
 import com.sunasterisk.socialanalytics.dto.LatestRunResponse;
 import com.sunasterisk.socialanalytics.entity.MetricUpdateRun;
-import com.sunasterisk.socialanalytics.entity.RunStatus;
 import com.sunasterisk.socialanalytics.entity.RunTrigger;
 import com.sunasterisk.socialanalytics.exception.ConflictException;
 import com.sunasterisk.socialanalytics.repository.AccountPostRepository;
@@ -116,10 +115,7 @@ public class MetricUpdateService {
     @Transactional(readOnly = true)
     public LatestRunResponse latest() {
         return LatestRunResponse.of(runRepository.findFirstByOrderByStartedAtDescIdDesc().orElse(null),
-                runRepository.findFirstByStatusInOrderByFinishedAtDescIdDesc(
-                                List.of(RunStatus.SUCCEEDED, RunStatus.PARTIAL))
-                        .map(MetricUpdateRun::getFinishedAt)
-                        .orElse(null));
+                runRepository.findLastUpdate().orElse(null));
     }
 
     /** Marks abandoned runs FAILED and creates the new RUNNING run, in one short transaction. */
