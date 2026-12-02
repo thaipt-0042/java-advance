@@ -25,6 +25,7 @@ import org.springframework.security.web.AuthenticationEntryPoint;
 import org.springframework.security.web.DefaultRedirectStrategy;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.access.AccessDeniedHandler;
+import org.springframework.security.web.authentication.AnonymousAuthenticationFilter;
 import org.springframework.security.web.authentication.AuthenticationFailureHandler;
 import org.springframework.security.web.authentication.LoginUrlAuthenticationEntryPoint;
 import org.springframework.security.web.csrf.CookieCsrfTokenRepository;
@@ -38,7 +39,8 @@ import org.springframework.web.servlet.HandlerExceptionResolver;
  *       {@code ADMIN} ({@code docs/cau-hoi-lam-ro.md} Q1). 401 / 403 are JSON in the common error format, never a
  *       redirect.</li>
  *   <li><b>Web</b> (every other path): the login page, static files, health and Swagger are public; the dashboard
- *       needs a login, its "run the job now" button {@code ADMIN}; <b>any other path is denied</b>, so a path nobody declared is never open by accident.
+ *       needs a login, its "run the job now" button {@code ADMIN}; <b>any other path is denied</b>, so a path
+ *       nobody declared is never open by accident.
  *       Not logged in: redirect to {@code /login}, which offers the configured Facebook / X logins and, in dev, the
  *       demo form (#9).</li>
  * </ul>
@@ -77,7 +79,7 @@ public class SecurityConfig {
     @Bean
     @Order(1)
     SecurityFilterChain apiSecurityFilterChain(HttpSecurity http, AuthenticationEntryPoint problemEntryPoint,
-            AccessDeniedHandler problemAccessDeniedHandler) {
+            AccessDeniedHandler problemAccessDeniedHandler, SocialLoginProperties socialLogin) {
         http.securityMatcher("/api/**")
                 .authorizeHttpRequests(requests -> requests
                         .requestMatchers(HttpMethod.GET, "/api/v1/**").authenticated()
@@ -90,7 +92,8 @@ public class SecurityConfig {
                         .authenticationEntryPoint(problemEntryPoint)
                         .accessDeniedHandler(problemAccessDeniedHandler))
                 // A 401 on the API must not make the next login redirect to an API URL.
-                .requestCache(cache -> cache.disable());
+                .requestCache(cache -> cache.disable())
+                .addFilterBefore(new AdminListCheckFilter(socialLogin.admins()), AnonymousAuthenticationFilter.class);
         return http.build();
     }
 
@@ -110,7 +113,8 @@ public class SecurityConfig {
                 // Our own /login page (provider buttons, and the demo form when on): not logged in → redirect there,
                 // even when no login method is configured (the page then says so).
                 .exceptionHandling(exceptions -> exceptions
-                        .authenticationEntryPoint(new LoginUrlAuthenticationEntryPoint(LOGIN_PAGE)));
+                        .authenticationEntryPoint(new LoginUrlAuthenticationEntryPoint(LOGIN_PAGE)))
+                .addFilterBefore(new AdminListCheckFilter(socialLogin.admins()), AnonymousAuthenticationFilter.class);
         if (demoLogin.enabled()) {
             http.formLogin(form -> form.loginPage(LOGIN_PAGE)
                     .defaultSuccessUrl("/dashboard", false)

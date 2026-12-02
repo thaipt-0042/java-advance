@@ -2,6 +2,7 @@ package com.sunasterisk.socialanalytics.security;
 
 import com.sunasterisk.socialanalytics.entity.SocialPlatform;
 import com.sunasterisk.socialanalytics.entity.User;
+import com.sunasterisk.socialanalytics.entity.UserRole;
 import java.io.Serial;
 import java.io.Serializable;
 import java.util.Collection;
@@ -49,6 +50,11 @@ public final class SocialUser implements OAuth2User, Serializable {
 
     public String displayName() {
         return displayName;
+    }
+
+    /** The role given at login. */
+    public UserRole role() {
+        return UserRole.valueOf(role);
     }
 
     @Override
