@@ -4,6 +4,7 @@ import com.sunasterisk.socialanalytics.config.properties.MetricsJobProperties;
 import com.sunasterisk.socialanalytics.messaging.StatsRefreshPublisher;
 import com.sunasterisk.socialanalytics.service.metrics.AccountMetricsUpdater;
 import com.sunasterisk.socialanalytics.service.metrics.JobLauncher;
+import com.sunasterisk.socialanalytics.websocket.DashboardEventPublisher;
 import com.zaxxer.hikari.HikariDataSource;
 import java.security.SecureRandom;
 import java.util.random.RandomGenerator;
@@ -28,7 +29,7 @@ import org.springframework.scheduling.concurrent.ThreadPoolTaskScheduler;
 
 /**
  * Background work ({@code docs/03-kien-truc.md}, section 4): the schedules, the lock that keeps two runs of a job
- * from overlapping (ShedLock on MySQL, so across instances too), the scheduler of the schedules, and three executors:
+ * from overlapping (ShedLock on MySQL, so across instances too), the scheduler of the schedules, and four executors:
  *
  * <ul>
  *   <li>{@value AccountMetricsUpdater#EXECUTOR}: updates the accounts of a run in parallel.</li>
@@ -37,6 +38,7 @@ import org.springframework.scheduling.concurrent.ThreadPoolTaskScheduler;
  *       the pool of the tasks it waits for.</li>
  *   <li>{@value StatsRefreshPublisher#EXECUTOR} (one thread, small queue): sends the statistics refresh messages
  *       after commit, off the request thread.</li>
+ *   <li>{@value DashboardEventPublisher#EXECUTOR} (one thread): sends the dashboard events after commit.</li>
  * </ul>
  */
 @Configuration
@@ -105,6 +107,20 @@ public class AsyncConfig implements AsyncConfigurer {
         // Send what is queued on shutdown, within a bound: what is left stays stored and is sent after a restart.
         executor.setWaitForTasksToCompleteOnShutdown(true);
         executor.setAwaitTerminationSeconds(10);
+        return executor;
+    }
+
+    /**
+     * One thread, like the statistics sends: a broker that hangs holds up one send at a time. Dashboard events are
+     * only a hint to reload, so a full queue drops them ({@code DashboardEventPublisher}) and shutdown doesn't wait.
+     */
+    @Bean(DashboardEventPublisher.EXECUTOR)
+    ThreadPoolTaskExecutor dashboardEventSendExecutor() {
+        ThreadPoolTaskExecutor executor = new ThreadPoolTaskExecutor();
+        executor.setCorePoolSize(1);
+        executor.setMaxPoolSize(1);
+        executor.setQueueCapacity(100);
+        executor.setThreadNamePrefix("dashboard-event-send-");
         return executor;
     }
 

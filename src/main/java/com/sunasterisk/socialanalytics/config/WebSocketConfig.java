@@ -11,8 +11,8 @@ import org.springframework.web.socket.config.annotation.WebSocketMessageBrokerCo
 /**
  * STOMP over WebSocket at {@code /ws}, with SockJS so browsers behind proxies that block WebSocket fall back to
  * XHR streaming / polling or an iframe ({@code docs/03-kien-truc.md}, section 6). The broker is Spring's simple
- * in-memory broker on {@code /topic}: events reach the browsers connected to this instance only (one instance;
- * several would need an external STOMP broker).
+ * in-memory broker on {@code /topic}; with several instances, each one relays the events of all to its own
+ * browsers through a JMS topic ({@code DashboardEventRelay}).
  */
 @Configuration
 @EnableWebSocketMessageBroker

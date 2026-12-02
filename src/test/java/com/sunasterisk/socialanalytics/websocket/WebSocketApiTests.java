@@ -23,6 +23,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.context.annotation.Import;
+import org.springframework.jms.core.JmsTemplate;
 import org.springframework.messaging.converter.JacksonJsonMessageConverter;
 import org.springframework.messaging.simp.stomp.StompFrameHandler;
 import org.springframework.messaging.simp.stomp.StompHeaders;
@@ -54,6 +55,9 @@ class WebSocketApiTests {
 
     @Autowired
     private DashboardEventPublisher publisher;
+
+    @Autowired
+    private JmsTemplate jmsTemplate;
 
     @Test
     void aLoggedInPageReceivesTheEventsOverWebSocket() throws Exception {
@@ -97,6 +101,26 @@ class WebSocketApiTests {
                 Thread.sleep(50);
             }
             assertThat(session.isConnected()).as("session closed by the server").isFalse();
+        }
+    }
+
+    @Test
+    void anEventSentByAnotherInstanceReachesTheBrowsersConnectedHere() throws Exception {
+        try (LoginSession user = LoginSession.login(port, LoginSession.USER, LoginSession.USER_PASSWORD)) {
+            StompSession session = connect(user, new WebSocketTransport(new StandardWebSocketClient()),
+                    csrfHeaders(user));
+            BlockingQueue<Map<String, Object>> received = new LinkedBlockingQueue<>();
+            session.subscribe("/topic/metrics", new Collector(received));
+            awaitFirstEvent(received);
+            received.clear();
+
+            // What DashboardEventPublisher of another instance (the one that ran the job) sends.
+            jmsTemplate.convertAndSend(DashboardEventPublisher.TOPIC, new DashboardEvent.JobFinished(Instant.now(),
+                    4343, RunStatus.PARTIAL, Instant.now()));
+
+            Map<String, Object> job = received.poll(10, TimeUnit.SECONDS);
+            assertThat(job).isNotNull().containsEntry("type", "JOB_FINISHED").containsEntry("runId", 4343);
+            session.disconnect();
         }
     }
 

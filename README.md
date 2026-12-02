@@ -200,7 +200,7 @@ Bảng được tính lại qua queue `analytics.stats-refresh` trên Apache Art
 - `GET /api/v1/chart-data?from=&to=&platform=`: thống kê theo ngày cho biểu đồ, mặc định 7 ngày gần nhất, tối đa 366 ngày. Mỗi mảng (`postsTracked`, `postsMeasured`, `likes`, `shares`, `comments`, `followers`) dài bằng `dates`. Ngày không có dữ liệu giữ số của ngày gần nhất trước đó với `postsMeasured` = 0; trước lần đo đầu tiên thì là 0 (`docs/cau-hoi-lam-ro.md` Q12). Kèm `lastUpdatedAt`.
 - WebSocket (STOMP qua SockJS) ở `/ws`, topic `/topic/metrics`. Sau khi thống kê được tính lại thì gửi `STATS_UPDATED {fromDate, toDate}`, sau mỗi lần chạy job thì gửi `JOB_FINISHED {runId, status, finishedAt}`. Event không chứa số liệu: trang gọi lại `/api/v1/chart-data`.
 - Chỉ người đã đăng nhập mới kết nối được. Frame `CONNECT` phải kèm CSRF token (dạng đã mask, lấy từ thẻ meta `_csrf` của dashboard) trong header `X-XSRF-TOKEN`. Chỉ được subscribe `/topic/metrics`. Tầng HTTP không kiểm CSRF riêng cho `/ws/**`, vì SockJS không gắn được header vào các request XHR / iframe khi WebSocket bị chặn.
-- Giới hạn: broker STOMP nằm trong bộ nhớ của từng instance. Event chỉ tới trình duyệt nối vào instance đã phát ra nó: `STATS_UPDATED` do instance đang giữ queue thống kê phát, `JOB_FINISHED` do instance đã chạy job phát.
+- Broker STOMP nằm trong bộ nhớ của từng instance. Instance phát event gửi nó lên JMS topic `analytics.dashboard-events` của Artemis; mọi instance (kể cả instance phát) nghe topic này rồi đẩy event tới trình duyệt nối vào mình. Nên trình duyệt nối vào instance nào cũng nhận đủ `STATS_UPDATED` và `JOB_FINISHED`. Gửi lên topic chạy trên một luồng riêng; gửi lỗi hay hàng đợi đầy thì chỉ ghi log, vì event chỉ báo trang tải lại.
 
 ## Test
 
