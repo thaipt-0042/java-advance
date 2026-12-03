@@ -4,6 +4,7 @@ import com.sunasterisk.socialanalytics.config.properties.MetricsJobProperties;
 import com.sunasterisk.socialanalytics.messaging.StatsRefreshPublisher;
 import com.sunasterisk.socialanalytics.service.metrics.AccountMetricsUpdater;
 import com.sunasterisk.socialanalytics.service.metrics.JobLauncher;
+import com.sunasterisk.socialanalytics.websocket.DashboardEventPublisher;
 import com.zaxxer.hikari.HikariDataSource;
 import java.security.SecureRandom;
 import java.util.random.RandomGenerator;
@@ -16,6 +17,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.aop.interceptor.AsyncUncaughtExceptionHandler;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
+import org.springframework.boot.task.ThreadPoolTaskSchedulerBuilder;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -23,10 +25,11 @@ import org.springframework.scheduling.annotation.AsyncConfigurer;
 import org.springframework.scheduling.annotation.EnableAsync;
 import org.springframework.scheduling.annotation.EnableScheduling;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
+import org.springframework.scheduling.concurrent.ThreadPoolTaskScheduler;
 
 /**
  * Background work ({@code docs/03-kien-truc.md}, section 4): the schedules, the lock that keeps two runs of a job
- * from overlapping (ShedLock on MySQL, so across instances too), and three executors:
+ * from overlapping (ShedLock on MySQL, so across instances too), the scheduler of the schedules, and four executors:
  *
  * <ul>
  *   <li>{@value AccountMetricsUpdater#EXECUTOR}: updates the accounts of a run in parallel.</li>
@@ -35,6 +38,7 @@ import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
  *       the pool of the tasks it waits for.</li>
  *   <li>{@value StatsRefreshPublisher#EXECUTOR} (one thread, small queue): sends the statistics refresh messages
  *       after commit, off the request thread.</li>
+ *   <li>{@value DashboardEventPublisher#EXECUTOR} (one thread): sends the dashboard events after commit.</li>
  * </ul>
  */
 @Configuration
@@ -45,6 +49,17 @@ import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
 public class AsyncConfig implements AsyncConfigurer {
 
     private static final Logger log = LoggerFactory.getLogger(AsyncConfig.class);
+
+    /**
+     * Scheduler of the {@code @Scheduled} jobs, built like Spring Boot's ({@code spring.task.scheduling.*}, threads
+     * {@code scheduling-}). Declared because the WebSocket broker's {@code messageBrokerTaskScheduler} makes Boot skip
+     * its own; the jobs would then run on the broker's pool (one thread per CPU), whose threads also send the STOMP
+     * heartbeats. Not {@code @Primary}: the broker keeps its scheduler, and {@code @Scheduled} picks this one by name.
+     */
+    @Bean
+    ThreadPoolTaskScheduler taskScheduler(ThreadPoolTaskSchedulerBuilder builder) {
+        return builder.build();
+    }
 
     @Bean(AccountMetricsUpdater.EXECUTOR)
     ThreadPoolTaskExecutor metricsAccountExecutor(MetricsJobProperties properties, DataSource dataSource) {
@@ -92,6 +107,20 @@ public class AsyncConfig implements AsyncConfigurer {
         // Send what is queued on shutdown, within a bound: what is left stays stored and is sent after a restart.
         executor.setWaitForTasksToCompleteOnShutdown(true);
         executor.setAwaitTerminationSeconds(10);
+        return executor;
+    }
+
+    /**
+     * One thread, like the statistics sends: a broker that hangs holds up one send at a time. Dashboard events are
+     * only a hint to reload, so a full queue drops them ({@code DashboardEventPublisher}) and shutdown doesn't wait.
+     */
+    @Bean(DashboardEventPublisher.EXECUTOR)
+    ThreadPoolTaskExecutor dashboardEventSendExecutor() {
+        ThreadPoolTaskExecutor executor = new ThreadPoolTaskExecutor();
+        executor.setCorePoolSize(1);
+        executor.setMaxPoolSize(1);
+        executor.setQueueCapacity(100);
+        executor.setThreadNamePrefix("dashboard-event-send-");
         return executor;
     }
 

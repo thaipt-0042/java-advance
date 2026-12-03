@@ -22,6 +22,7 @@ import com.sunasterisk.socialanalytics.repository.AccountPostRepository;
 import com.sunasterisk.socialanalytics.repository.AccountPostRepository.Account;
 import com.sunasterisk.socialanalytics.repository.MetricUpdateRunRepository;
 import com.sunasterisk.socialanalytics.service.StatsChanges;
+import com.sunasterisk.socialanalytics.websocket.DashboardEvent;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -36,6 +37,7 @@ import net.javacrumbs.shedlock.core.SimpleLock;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.core.task.TaskRejectedException;
 import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
@@ -55,6 +57,7 @@ class MetricUpdateServiceTests {
     private final JobLauncher jobLauncher = mock(JobLauncher.class);
     private final LockProvider lockProvider = mock(LockProvider.class);
     private final StatsChanges statsChanges = mock(StatsChanges.class);
+    private final ApplicationEventPublisher events = mock(ApplicationEventPublisher.class);
     private final MetricUpdateService service = service(Duration.ofSeconds(5));
     private final MetricUpdateRun run = run(7L, RunTrigger.SCHEDULED);
 
@@ -73,6 +76,7 @@ class MetricUpdateServiceTests {
         assertThat(run.getSnapshotsCreated()).isEqualTo(5);
         assertThat(run.getErrorMessage()).isNull();
         verify(statsChanges).metricsUpdated(7L, NOW_MICROS);
+        verify(events).publishEvent(new DashboardEvent.JobFinished(NOW_MICROS, 7L, RunStatus.SUCCEEDED, NOW_MICROS));
     }
 
     @Test
@@ -204,6 +208,7 @@ class MetricUpdateServiceTests {
 
         assertThat(run.getStatus()).isEqualTo(RunStatus.FAILED);
         assertThat(run.getErrorMessage()).isEqualTo("Lỗi không mong đợi: db down");
+        verify(events).publishEvent(new DashboardEvent.JobFinished(NOW_MICROS, 7L, RunStatus.FAILED, NOW_MICROS));
     }
 
     @Test
@@ -273,8 +278,7 @@ class MetricUpdateServiceTests {
         MetricUpdateRun succeeded = run(7L, RunTrigger.SCHEDULED);
         succeeded.finish(Instant.parse("2026-11-20T02:00:05Z"), 1, 0, 1, null);
         when(runRepository.findFirstByOrderByStartedAtDescIdDesc()).thenReturn(Optional.of(failed));
-        when(runRepository.findFirstByStatusInOrderByFinishedAtDescIdDesc(
-                List.of(RunStatus.SUCCEEDED, RunStatus.PARTIAL))).thenReturn(Optional.of(succeeded));
+        when(runRepository.findLastUpdate()).thenReturn(Optional.of(succeeded.getFinishedAt()));
 
         assertThat(service.latest()).satisfies(latest -> {
             assertThat(latest.runId()).isEqualTo(8L);
@@ -286,7 +290,7 @@ class MetricUpdateServiceTests {
     @Test
     void latestBeforeAnyRun() {
         when(runRepository.findFirstByOrderByStartedAtDescIdDesc()).thenReturn(Optional.empty());
-        when(runRepository.findFirstByStatusInOrderByFinishedAtDescIdDesc(any())).thenReturn(Optional.empty());
+        when(runRepository.findLastUpdate()).thenReturn(Optional.empty());
 
         assertThat(service.latest()).hasAllNullFieldsOrProperties();
     }
@@ -298,7 +302,7 @@ class MetricUpdateServiceTests {
     private MetricUpdateService service(Duration accountTimeout, MetricsJobProperties.Pool pool) {
         MetricsJobProperties properties = new MetricsJobProperties("-", pool, accountTimeout, Duration.ofMinutes(10), new MetricsJobProperties.Mock(Duration.ZERO, 0));
         return new MetricUpdateService(runRepository, accountPostRepository, accountUpdater, jobLauncher,
-                lockProvider, statsChanges, properties, Clock.fixed(NOW, ZoneId.of("Asia/Ho_Chi_Minh")),
+                lockProvider, statsChanges, events, properties, Clock.fixed(NOW, ZoneId.of("Asia/Ho_Chi_Minh")),
                 mock(PlatformTransactionManager.class));
     }
 

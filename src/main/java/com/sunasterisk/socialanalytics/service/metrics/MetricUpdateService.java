@@ -3,7 +3,6 @@ package com.sunasterisk.socialanalytics.service.metrics;
 import com.sunasterisk.socialanalytics.config.properties.MetricsJobProperties;
 import com.sunasterisk.socialanalytics.dto.LatestRunResponse;
 import com.sunasterisk.socialanalytics.entity.MetricUpdateRun;
-import com.sunasterisk.socialanalytics.entity.RunStatus;
 import com.sunasterisk.socialanalytics.entity.RunTrigger;
 import com.sunasterisk.socialanalytics.exception.ConflictException;
 import com.sunasterisk.socialanalytics.repository.AccountPostRepository;
@@ -11,6 +10,7 @@ import com.sunasterisk.socialanalytics.repository.AccountPostRepository.Account;
 import com.sunasterisk.socialanalytics.repository.MetricUpdateRunRepository;
 import com.sunasterisk.socialanalytics.service.StatsChanges;
 import com.sunasterisk.socialanalytics.util.DbTime;
+import com.sunasterisk.socialanalytics.websocket.DashboardEvent;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -30,6 +30,7 @@ import net.javacrumbs.shedlock.core.SimpleLock;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.core.task.TaskRejectedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -60,20 +61,22 @@ public class MetricUpdateService {
     private final JobLauncher jobLauncher;
     private final LockProvider lockProvider;
     private final StatsChanges statsChanges;
+    private final ApplicationEventPublisher events;
     private final MetricsJobProperties properties;
     private final Clock clock;
     private final TransactionTemplate transaction;
 
     public MetricUpdateService(MetricUpdateRunRepository runRepository, AccountPostRepository accountPostRepository,
             AccountMetricsUpdater accountUpdater, JobLauncher jobLauncher, LockProvider lockProvider,
-            StatsChanges statsChanges, MetricsJobProperties properties, Clock clock,
-            PlatformTransactionManager transactionManager) {
+            StatsChanges statsChanges, ApplicationEventPublisher events, MetricsJobProperties properties,
+            Clock clock, PlatformTransactionManager transactionManager) {
         this.runRepository = runRepository;
         this.accountPostRepository = accountPostRepository;
         this.accountUpdater = accountUpdater;
         this.jobLauncher = jobLauncher;
         this.lockProvider = lockProvider;
         this.statsChanges = statsChanges;
+        this.events = events;
         this.properties = properties;
         this.clock = clock;
         this.transaction = new TransactionTemplate(transactionManager);
@@ -112,10 +115,7 @@ public class MetricUpdateService {
     @Transactional(readOnly = true)
     public LatestRunResponse latest() {
         return LatestRunResponse.of(runRepository.findFirstByOrderByStartedAtDescIdDesc().orElse(null),
-                runRepository.findFirstByStatusInOrderByFinishedAtDescIdDesc(
-                                List.of(RunStatus.SUCCEEDED, RunStatus.PARTIAL))
-                        .map(MetricUpdateRun::getFinishedAt)
-                        .orElse(null));
+                runRepository.findLastUpdate().orElse(null));
     }
 
     /** Marks abandoned runs FAILED and creates the new RUNNING run, in one short transaction. */
@@ -230,6 +230,8 @@ public class MetricUpdateService {
             MetricUpdateRun run = runRepository.findById(runId)
                     .orElseThrow(() -> new IllegalStateException("Run " + runId + " not found"));
             change.accept(run);
+            // Pushed to the dashboards after commit (#13).
+            events.publishEvent(new DashboardEvent.JobFinished(now(), runId, run.getStatus(), run.getFinishedAt()));
             return run;
         });
     }
