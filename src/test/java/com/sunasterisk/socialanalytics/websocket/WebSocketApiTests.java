@@ -14,6 +14,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.BlockingQueue;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
@@ -81,6 +82,24 @@ class WebSocketApiTests {
     @Test
     void andOverXhrWhenWebSocketIsBlocked() throws Exception {
         receivesEvents(new RestClientXhrTransport());
+    }
+
+    @Test
+    void theServerOffersHeartbeatsOnConnect() throws Exception {
+        try (LoginSession user = LoginSession.login(port, LoginSession.USER, LoginSession.USER_PASSWORD)) {
+            CompletableFuture<StompHeaders> connected = new CompletableFuture<>();
+            StompSession session = connect(user, new WebSocketTransport(new StandardWebSocketClient()),
+                    csrfHeaders(user), new StompSessionHandlerAdapter() {
+                        @Override
+                        public void afterConnected(StompSession session, StompHeaders headers) {
+                            connected.complete(headers);
+                        }
+                    });
+
+            // heart-beat:20000,20000 in CONNECTED; 0,0 turns them off whatever the client asks for.
+            assertThat(connected.get(5, TimeUnit.SECONDS).getHeartbeat()).containsExactly(20000, 20000);
+            session.disconnect();
+        }
     }
 
     @Test
@@ -232,6 +251,11 @@ class WebSocketApiTests {
 
     private StompSession connect(LoginSession login, Transport transport, StompHeaders connectHeaders)
             throws Exception {
+        return connect(login, transport, connectHeaders, new StompSessionHandlerAdapter() { });
+    }
+
+    private StompSession connect(LoginSession login, Transport transport, StompHeaders connectHeaders,
+            StompSessionHandlerAdapter handler) throws Exception {
         SockJsClient sockJs = new SockJsClient(List.of(transport));
         // The session cookie goes on the SockJS info and XHR requests too, not only on the WebSocket handshake.
         sockJs.setHttpHeaderNames("Cookie");
@@ -244,8 +268,8 @@ class WebSocketApiTests {
         if (!cookies.isEmpty()) {
             handshake.add("Cookie", cookies);
         }
-        return stomp.connectAsync("http://localhost:" + port + "/ws", handshake, connectHeaders,
-                new StompSessionHandlerAdapter() { }).get(10, TimeUnit.SECONDS);
+        return stomp.connectAsync("http://localhost:" + port + "/ws", handshake, connectHeaders, handler)
+                .get(10, TimeUnit.SECONDS);
     }
 
     /** The CSRF header name and masked token from the meta tags of the dashboard. */

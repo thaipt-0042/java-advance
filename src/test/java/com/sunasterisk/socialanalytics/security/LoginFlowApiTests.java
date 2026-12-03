@@ -159,6 +159,22 @@ class LoginFlowApiTests {
     }
 
     @Test
+    void afterTheSessionEndsTheDashboardReloadComesBackToTheDashboard() throws Exception {
+        // The open dashboard's session has ended: its run status fetch is sent to the login page, then the page
+        // reloads itself (dashboard.js) instead of showing that page.
+        try (LoginSession expired = LoginSession.anonymous(port)) {
+            assertThat(expired.send(expired.request("/dashboard/run-status").GET().build()).headers()
+                    .firstValue("Location")).hasValueSatisfying(location -> assertThat(location).endsWith("/login"));
+            assertThat(expired.send(expired.request("/dashboard").GET().build()).statusCode()).isEqualTo(302);
+
+            HttpResponse<String> login = expired.submitLogin(LoginSession.USER, LoginSession.USER_PASSWORD);
+
+            assertThat(login.headers().firstValue("Location")).hasValueSatisfying(location ->
+                    assertThat(location).endsWith("/dashboard?continue"));
+        }
+    }
+
+    @Test
     void userLogsInAndCanReadButNotWrite() throws Exception {
         try (LoginSession user = LoginSession.login(port, LoginSession.USER, LoginSession.USER_PASSWORD)) {
             assertThat(user.send(user.request("/api/v1/posts").GET().build()).statusCode()).isEqualTo(200);
