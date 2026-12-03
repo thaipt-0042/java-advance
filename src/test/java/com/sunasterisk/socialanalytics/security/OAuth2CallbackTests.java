@@ -19,6 +19,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.sunasterisk.socialanalytics.entity.SocialPlatform;
 import com.sunasterisk.socialanalytics.entity.User;
 import com.sunasterisk.socialanalytics.entity.UserRole;
+import com.sunasterisk.socialanalytics.service.ExchangeRateService;
+import com.sunasterisk.socialanalytics.service.PostService;
 import com.sunasterisk.socialanalytics.service.UserAccountService;
 import com.sunasterisk.socialanalytics.service.UserAccountService.SocialProfile;
 import com.sunasterisk.socialanalytics.service.metrics.MetricUpdateService;
@@ -77,6 +79,12 @@ class OAuth2CallbackTests {
 
     @MockitoBean
     private MetricUpdateService metricUpdateService;
+
+    @MockitoBean
+    private PostService postService;
+
+    @MockitoBean
+    private ExchangeRateService exchangeRateService;
 
     @MockitoBean
     private UserAccountService userAccountService;
